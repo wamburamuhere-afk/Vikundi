@@ -331,6 +331,16 @@ $late = late_settings($settings_raw);
                         <input type="number" min="1" max="28" name="late_dormant_day" class="form-control border-secondary-subtle" value="<?= (int) $late['dormant_day'] ?>">
                         <small class="text-muted"><?= $lt('Contribution or fine unpaid after this day: Dormant.', 'Mchango au faini haijalipwa baada ya siku hii: Dormant.') ?></small>
                     </div>
+                    <div class="col-md-12 pt-2 border-top">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="sms_reminders_enabled" id="sms_reminders_enabled" value="1" <?= (string) ($settings_raw['sms_reminders_enabled'] ?? '0') === '1' ? 'checked' : '' ?> style="transform: scale(1.3)">
+                            <label class="form-check-label ms-2 fw-bold text-dark" for="sms_reminders_enabled"><?= $lt('Send an SMS reminder before the pay-by day', 'Tuma SMS ya kukumbusha kabla ya siku ya mwisho wa kulipa') ?></label>
+                        </div>
+                        <small class="text-muted d-block mt-1"><?= $lt(
+                            '3 days before the pay-by day above, each active member who is behind gets one SMS with the amount they owe (the same figure as their statement). Members who have paid get nothing. Each SMS counts toward the group\'s monthly SMS limit.',
+                            'Siku 3 kabla ya siku ya mwisho wa kulipa hapo juu, kila mwanachama hai anayedaiwa anapata SMS moja yenye kiasi anachodaiwa (sawa na taarifa yake). Waliolipa hawapati. Kila SMS inahesabiwa kwenye kikomo cha SMS cha mwezi cha kikundi.'
+                        ) ?></small>
+                    </div>
                 </div>
             </div>
         </div>

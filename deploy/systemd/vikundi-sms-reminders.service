@@ -1,0 +1,13 @@
+# Contribution SMS reminders: 3 days before each group's pay-by day, to members who
+# are behind (bin/sms_reminders.php). Groups with the reminder off are skipped.
+# Install: sudo cp deploy/systemd/vikundi-sms-reminders.* /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now vikundi-sms-reminders.timer
+# Logs:    journalctl -u vikundi-sms-reminders -n 50
+[Unit]
+Description=Vikundi contribution SMS reminders
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/vikundi/app
+ExecStart=/usr/bin/php /srv/vikundi/app/bin/sms_reminders.php

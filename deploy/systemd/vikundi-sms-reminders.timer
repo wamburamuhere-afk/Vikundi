@@ -1,0 +1,10 @@
+# Runs vikundi-sms-reminders.service every day at 09:00 Tanzania time.
+[Unit]
+Description=Run the Vikundi contribution SMS reminders daily at 09:00
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Africa/Dar_es_Salaam
+Persistent=true
+
+[Install]
+WantedBy=timers.target
