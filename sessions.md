@@ -4,6 +4,28 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-02 — Contribution SMS reminders
+
+**Branch:** `feat/sms-reminders`
+**Developer:** Claude Code / Jabir Mussa
+
+**What it does:** once a month, 3 days before the pay-by day (`late_fine_day`, e.g. the 9th), every active member who is behind gets one SMS with the amount they owe, in their own language. Off by default; leaders turn it on in Group Settings → Late Payment Rules.
+
+**Decisions (Dutch, 2026-12-02):** one reminder (3 days before); only members who are behind; over the monthly limit, send to the largest debts first and report the rest as skipped.
+
+**How:**
+- `includes/sms_reminders.php`: due-date window (catches up if the server missed the day), the text (always 1 SMS part: accents stripped, name dropped if too long; "to avoid a fine" only when the late rules fine), the limit cut, the run. The amount is the member statement's own arrears (`cs_group_schedules` + `cs_calendar_grid` + `cs_arrears_from_grid`) at the end of the month being reminded, with every payment so far.
+- `sms_reminder_log` (unique member + month): nobody gets it twice. `database/add_sms_reminders.php` (registered in `migrate.php`); drops the old empty `auto_reminder_logs`.
+- `bin/sms_reminders.php`: every active group in its own process, or `--tenant=x`, `--dry-run`, `--date=` (dry run only). Timer `deploy/systemd/vikundi-sms-reminders.*`, daily 09:00 Africa/Dar_es_Salaam.
+- Group Settings switch `sms_reminders_enabled`; SMS Settings shows On/Off, next date and the last run (sent, failed, skipped, or why it was not sent).
+- Removed `actions/contribution_reminders.php` (old, single-group, 4 reminders a month, never scheduled; SEC-016 entry dropped from the endpoint sweep).
+
+**Tests:** `tests/Unit/SmsRemindersTest.php` (11). Checked against the scratch database with a fake sender: limit cut 5 sent / 13 skipped, next-day catch-up, a failed send retried, no duplicates. Full suite green.
+
+**Server:** install the timer (2 commands, in the unit file). Before turning it on for UKUU, run a dry run: their opening balances have no per-member split yet, so arrears may be overstated.
+
+---
+
 ## Session — 2026-12-02 — SMS through BJP's NextSMS account (Sender IDs, limits, usage)
 
 **Branch:** `feat/sms-platform`
