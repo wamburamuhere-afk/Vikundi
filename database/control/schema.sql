@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     status        ENUM('provisioning','active','suspended','archived') NOT NULL DEFAULT 'provisioning',
     is_demo       TINYINT(1)   NOT NULL DEFAULT 0,
     features      JSON         NULL,          -- {"shares":false,...}; unlisted = on (includes/features.php)
+    sms           JSON         NULL,          -- Sender ID, on/off, monthly limit, price (includes/sms_platform.php)
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     suspended_at  DATETIME     NULL,
     archived_at   DATETIME     NULL,
@@ -33,4 +34,27 @@ CREATE TABLE IF NOT EXISTS tenant_hosts (
     PRIMARY KEY (host),
     KEY ix_tenant_hosts_tenant (tenant_id),
     CONSTRAINT fk_tenant_hosts_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- What each group sent each month, and BJP's NextSMS balance (bin/sms_sync.php).
+CREATE TABLE IF NOT EXISTS sms_usage (
+    tenant_id   INT UNSIGNED  NOT NULL,
+    ym          CHAR(7)       NOT NULL,
+    messages    INT UNSIGNED  NOT NULL DEFAULT 0,
+    parts       INT UNSIGNED  NOT NULL DEFAULT 0,
+    cost        DECIMAL(12,2) NOT NULL DEFAULT 0,
+    failed      INT UNSIGNED  NOT NULL DEFAULT 0,
+    updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (tenant_id, ym),
+    CONSTRAINT fk_sms_usage_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sms_account (
+    id            TINYINT UNSIGNED NOT NULL,
+    balance       DECIMAL(14,2)    NULL,
+    display       VARCHAR(60)      NULL,
+    checked_at    DATETIME         NULL,
+    error         VARCHAR(255)     NULL,
+    low_alert_at  DATETIME         NULL,
+    PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

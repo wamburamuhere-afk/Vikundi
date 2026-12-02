@@ -4,6 +4,60 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-02 — SMS through BJP's NextSMS account (Sender IDs, limits, usage)
+
+**Branch:** `feat/sms-platform`
+**Developer:** Claude Code / Jabir Mussa
+
+**What it does:** groups on the shared server send SMS through **one BJP NextSMS account**, each with its own Sender ID. The super-admin controls every group's SMS from the panel.
+
+**Decisions (Dutch, 2026-12-02):**
+- one BJP account holds every Sender ID; groups request theirs, and BJP registers it with NextSMS and approves it in the panel;
+- 1,000 SMS parts a month by default, and sending stops at the limit;
+- TSh 15 per SMS part;
+- WhatsApp later;
+- UKUU's Sender ID is `UKUUMSAKUZI`.
+
+**Where things live:**
+- **The NextSMS token:** `/etc/vikundi/sms.php`. Server only, never in a group's database or git (example: `deploy/sms.example.php`).
+- **A group's settings:** `tenants.sms` (JSON) in the registry, holding the approved Sender ID, on/off, limit, price and the latest request. A group reads it with its registry row, like Features, and gets no new database rights.
+- **Usage for the panel:** `vikundi_control.sms_usage`. Balance: `sms_account`. Both are written by `bin/sms_sync.php` (timer every 5 min, as ubuntu, with the provisioner login).
+
+**Code:**
+- `includes/sms_platform.php`:
+  - settings and defaults;
+  - the part count as NextSMS charges it (GSM 160/153 with ^{}[]~|€ counting twice, Unicode 70/67); `sms_segments()` now uses it;
+  - the limit check, with the reason shown in English or Swahili;
+  - the Sender ID rule (3 to 11 characters);
+  - the request hand-over;
+  - references (`<group>-<sms_id>`);
+  - NextSMS v2 calls: send, test send, balance, reports. Message ids are kept as text (64-bit).
+- `includes/sms_helper.php`: on the shared server, `sms_get_config()` points at NextSMS. `sms_platform_send()` checks the limit for the whole batch first (nothing is sent if it doesn't fit), refuses texts over 15 or 10 parts, logs each number with its message id and charge, and sends 100 numbers per request. New `sms_send_bulk()`; phones are always sent as text.
+- **Senders through `sms_send_bulk()`:** the SMS Center, the API's `v1/sms` and meeting reminders. `actions/contribution_reminders.php` now runs from the command line only (audit SEC-016: anyone could open its address and SMS the whole membership).
+- **Group pages:**
+  - SMS Settings on the shared server shows the Sender ID, this month's use against the limit with its cost, and the request form (`api/sms/request_sender.php`: leaders, CSRF);
+  - `api/sms/save_settings.php` refuses gateway settings there.
+- **Panel:**
+  - a new request type `sms` (`--sms=<g> --approve=NAME | --reject=REASON | --set=enabled:on,limit:1000,price:15`);
+  - an SMS card on the group page (approve or reject a request, set the Sender ID directly, on/off, limit, price, usage by month);
+  - Groups shows the NextSMS balance, the requests waiting and each group's SMS use.
+- **Database:**
+  - `database/control/add_sms.sql`, run once as root;
+  - `database/add_sms_platform_columns.php` (sms_logs.charge, provider_message_id, delivery, delivered_at), which runs on deploy.
+- **Sync** (`bin/sms_sync.php`): carries requests and usage to the registry, collects delivery reports, stores the balance, and emails the alert address once a day when it is below `low_balance` (default TSh 20,000). `--test=<g> --to=255…` uses NextSMS's free test endpoint.
+
+**Tested locally end to end**, with a stand-in NextSMS server (nothing real sent), the scratch database acting as UKUU, and a local copy of the registry:
+- **Approving:** the panel approve went through the queue and the worker, then the registry; a bad name and a missing CSRF token were refused.
+- **Sending:** a bulk send removed the duplicate number, normalised every format and made one request. The rejected number was logged with its reason, and only the delivered ones were charged (TSh 15 each).
+- **Limits:** a batch over the limit was refused whole; the last SMS under the limit went; the next was refused, as were an over-long text and SMS switched off. None of these refusals called NextSMS.
+- **Sync:** the request reached the panel once and never came back after rejection; usage, delivery reports and balance were stored; the free test send worked.
+- **Pages:** the group's SMS Settings and the panel pages rendered without errors.
+- **Found and fixed:** phones were going to NextSMS as JSON numbers, because PHP turns number-like array keys into integers.
+
+**Tests:** `SmsPlatformTest` (14), plus pinned tests updated for the new action. Suite: 2,866 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-11-24 — M-Koba "Digital Group Saving Reports" import
 
 **Branch:** `feat/mkoba-dgs-statement`

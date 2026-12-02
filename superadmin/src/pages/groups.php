@@ -12,8 +12,11 @@ $order = ['active' => 0, 'suspended' => 1, 'provisioning' => 2, 'archived' => 3]
 usort($groups, static fn($a, $b) => [$order[$a['status']] ?? 9, strtolower($a['name'])] <=> [$order[$b['status']] ?? 9, strtolower($b['name'])]);
 $base = (string) admin_config()['base_domain'];
 $now = time();
+$smsAccount = data_sms_account();
+$smsMonth = data_sms_usage_month();
+$smsRequests = count(array_filter($all, static fn($g) => vk_sms_parse($g['sms'] ?? null)['status'] === 'requested'));
 
-layout('Groups', 'groups', static function () use ($groups, $statuses, $status, $q, $counts, $base, $now) {
+layout('Groups', 'groups', static function () use ($groups, $statuses, $status, $q, $counts, $base, $now, $smsAccount, $smsMonth, $smsRequests) {
     page_head('Groups', 'Every group on the shared server.', '<a class="btn btn-primary" href="/create"><i class="bi bi-plus-lg me-1"></i>Create group</a>');
     $tiles = [
         ['', 'Groups', $counts['total'], 'bi-grid-1x2', ''],
@@ -28,6 +31,13 @@ layout('Groups', 'groups', static function () use ($groups, $statuses, $status, 
     <?php endforeach; ?>
     <div class="vk-stat"><span class="ic"><i class="bi bi-stars"></i></span>
       <span><span class="num d-block"><?= (int) $counts['demo'] ?></span><span class="lbl d-block">Demo groups</span></span></div>
+    <div class="vk-stat <?= $smsAccount && $smsAccount['error'] ? 'red' : '' ?>"><span class="ic"><i class="bi bi-wallet2"></i></span>
+      <span><span class="num d-block fs-6"><?= $smsAccount && $smsAccount['balance'] !== null ? e($smsAccount['display'] ?: 'TSh ' . number_format((float) $smsAccount['balance'])) : 'Not checked yet' ?></span>
+        <span class="lbl d-block">NextSMS balance<?= $smsAccount && $smsAccount['checked_at'] ? ' · ' . e(vk_admin_when(db_time($smsAccount['checked_at']), $now)) : '' ?></span></span></div>
+    <?php if ($smsRequests): ?>
+    <div class="vk-stat amber"><span class="ic"><i class="bi bi-person-badge"></i></span>
+      <span><span class="num d-block"><?= $smsRequests ?></span><span class="lbl d-block">Sender ID request<?= $smsRequests === 1 ? '' : 's' ?> waiting</span></span></div>
+    <?php endif; ?>
   </div>
 
   <form method="get" action="/groups" class="vk-filter">
@@ -51,6 +61,8 @@ layout('Groups', 'groups', static function () use ($groups, $statuses, $status, 
         $bk = vk_admin_backup_state($backup[1] ?? null, $now);
         $disk = data_disk_use($g['subdomain']);
         $features = vk_features_parse($g['features'] ?? null);
+        $sms = vk_sms_parse($g['sms'] ?? null);
+        $smsUsed = (int) ($smsMonth[$g['id']]['parts'] ?? 0);
         $url = 'https://' . $g['subdomain'] . '.' . $base; ?>
       <div class="vk-gcard st-<?= e($g['status']) ?>">
         <div class="top">
@@ -61,6 +73,7 @@ layout('Groups', 'groups', static function () use ($groups, $statuses, $status, 
           <div class="addr"><?= e($g['subdomain'] . '.' . $base) ?></div>
           <div class="d-flex gap-1 flex-wrap mt-2">
             <?php if ((int) $g['is_demo']): ?><span class="vk-chip demo">Demo</span><?php endif; ?>
+            <?php if ($sms['status'] === 'requested'): ?><span class="vk-chip demo">Sender ID request</span><?php endif; ?>
             <?php foreach (vk_feature_catalog() as $k => $f): if (!$features[$k]): ?><span class="vk-chip off"><?= e($f['label']) ?></span><?php endif; endforeach; ?>
           </div>
         </div>
@@ -69,6 +82,7 @@ layout('Groups', 'groups', static function () use ($groups, $statuses, $status, 
           <div><span>Disk used</span><?= $disk === null ? '—' : e(vk_admin_bytes($disk)) ?></div>
           <div><span>Created</span><?= e(date('j M Y', db_time($g['created_at']))) ?></div>
           <div><span>Database</span><code><?= e($g['db_name']) ?></code></div>
+          <div><span>SMS this month</span><?= $sms['sender_id'] !== '' ? number_format($smsUsed) . ' / ' . number_format($sms['monthly_limit']) : '—' ?></div>
         </div>
         <div class="links">
           <a class="btn btn-sm btn-primary" href="/groups/<?= e($g['subdomain']) ?>">Manage</a>

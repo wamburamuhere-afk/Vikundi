@@ -5,6 +5,13 @@
  * Respects member's preferred language.
  */
 
+// Command line only: on the web anyone could open this address and send SMS to the
+// whole membership (paid SMS, and the group's monthly limit). Audit SEC-016.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 // Use absolute paths for CLI compatibility
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../includes/sms_helper.php';

@@ -157,16 +157,16 @@ class SuperAdminPanelTest extends TestCase
 
     public function testTheGroupPageOffersOnlyWhatTheStatusAllows(): void
     {
-        $this->assertSame(['suspend', 'archive', 'cert', 'features'], vk_admin_allowed_actions('active'));
-        $this->assertSame(['resume', 'archive', 'cert', 'features'], vk_admin_allowed_actions('suspended'));
+        $this->assertSame(['suspend', 'archive', 'cert', 'features', 'sms'], vk_admin_allowed_actions('active'));
+        $this->assertSame(['resume', 'archive', 'cert', 'features', 'sms'], vk_admin_allowed_actions('suspended'));
         $this->assertSame([], vk_admin_allowed_actions('archived'));
         $this->assertSame([], vk_admin_allowed_actions('provisioning'));
     }
 
     public function testOnlyADemoGroupOffersClearDemoData(): void
     {
-        $this->assertSame(['suspend', 'archive', 'cert', 'features', 'clear_demo'], vk_admin_allowed_actions('active', true));
-        $this->assertSame(['resume', 'archive', 'cert', 'features', 'clear_demo'], vk_admin_allowed_actions('suspended', true));
+        $this->assertSame(['suspend', 'archive', 'cert', 'features', 'sms', 'clear_demo'], vk_admin_allowed_actions('active', true));
+        $this->assertSame(['resume', 'archive', 'cert', 'features', 'sms', 'clear_demo'], vk_admin_allowed_actions('suspended', true));
         $this->assertNotContains('clear_demo', vk_admin_allowed_actions('active', false));
         $this->assertSame([], vk_admin_allowed_actions('provisioning', true));
         $this->assertSame([], vk_admin_allowed_actions('archived', true));

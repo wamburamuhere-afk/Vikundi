@@ -153,6 +153,8 @@ final class DemoDataTest extends TestCase
         $this->assertStringContainsString("\$action === 'clear_demo' && trim((string) (\$_POST['confirm'] ?? '')) !== \$g['subdomain']", $page);
 
         $sql = $this->src('database/control/add_clear_demo_action.sql');
-        $this->assertStringContainsString("ENUM('" . implode("','", vk_req_actions()) . "')", $sql);
+        $this->assertStringContainsString("'features','clear_demo')", $sql);
+        // The newest registry change carries every action the panel can ask for.
+        $this->assertStringContainsString("ENUM('" . implode("','", vk_req_actions()) . "')", $this->src('database/control/add_sms.sql'));
     }
 }

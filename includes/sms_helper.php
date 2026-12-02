@@ -15,6 +15,8 @@
  * not open its own connection.
  */
 
+require_once __DIR__ . '/sms_platform.php'; // groups on the shared server: BJP's NextSMS account
+
 // ---------------------------------------------------------------------------
 // Pure helpers (no DB / no network)
 // ---------------------------------------------------------------------------
@@ -43,17 +45,16 @@ if (!function_exists('sms_normalize_phone')) {
 
 if (!function_exists('sms_segments')) {
     /**
-     * Number of 160-char SMS segments a message needs (153 per part when
-     * concatenated). Useful for cost/length hints.
+     * Number of SMS parts a message needs, as the gateway charges them: 160
+     * characters (153 a part when longer), or 70 (67) when the text has
+     * characters outside the GSM alphabet, such as emoji. See vk_sms_parts().
      *
      * @param string $message
      * @return int
      */
     function sms_segments($message): int
     {
-        $len = mb_strlen((string)$message);
-        if ($len === 0) return 0;
-        return $len <= 160 ? 1 : (int)ceil($len / 153);
+        return vk_sms_parts((string) $message);
     }
 }
 
@@ -125,11 +126,16 @@ if (!function_exists('sms_ensure_logs_table')) {
                 provider        VARCHAR(40) DEFAULT NULL,
                 error_message   TEXT DEFAULT NULL,
                 segments        TINYINT DEFAULT 1,
+                charge          DECIMAL(10,2) DEFAULT NULL,
+                provider_message_id VARCHAR(32) DEFAULT NULL,
+                delivery        VARCHAR(40) DEFAULT NULL,
+                delivered_at    DATETIME DEFAULT NULL,
                 sent_at         DATETIME DEFAULT NULL,
                 created_by      INT DEFAULT NULL,
                 created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_sms_logs_status (status),
-                INDEX idx_sms_logs_created (created_at)
+                INDEX idx_sms_logs_created (created_at),
+                INDEX idx_sms_logs_msgid (provider_message_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
         ");
     }
@@ -163,6 +169,23 @@ if (!function_exists('sms_get_config')) {
      */
     function sms_get_config(PDO $pdo): array
     {
+        // A group on the shared server sends through BJP's NextSMS account, with the
+        // Sender ID the super-admin approved; its own gateway settings are not used.
+        if (($plat = vk_sms_platform()) !== null) {
+            $token = (string) (vk_sms_account()['token'] ?? '');
+            return [
+                'enabled'     => $plat['enabled'] && $plat['sender_id'] !== '',
+                'provider'    => 'nextsms',
+                'api_key'     => $token,
+                'api_secret'  => '',
+                'username'    => '',
+                'sender_id'   => $plat['sender_id'],
+                'base_url'    => '',
+                'has_gateway' => $token !== '',
+                'platform'    => $plat,
+            ];
+        }
+
         $s = [];
         try {
             $stmt = $pdo->query("
@@ -371,6 +394,16 @@ if (!function_exists('sms_send')) {
             ? sms_get_config($pdo)
             : ['enabled' => false, 'has_gateway' => false, 'provider' => ''];
 
+        if (isset($cfg['platform'])) {
+            $r = sms_platform_send($pdo, $cfg, [$msisdn], $message, $created_by, $name);
+            return [
+                'success' => $r['sent'] === 1,
+                'message' => $r['sent'] === 1 ? 'SMS sent.' : ($r['reason'] ?? 'SMS could not be sent.'),
+                'sms_id'  => $r['ids'][0] ?? null,
+                'status'  => $r['sent'] === 1 ? 'sent' : 'failed',
+            ];
+        }
+
         if (!$cfg['enabled']) {
             return ['success' => false, 'message' => 'SMS sending is disabled in settings.', 'sms_id' => null, 'status' => 'failed'];
         }
@@ -425,5 +458,116 @@ if (!function_exists('send_sms')) {
     {
         $r = sms_send($phone, $message);
         return ['success' => $r['success'], 'message' => $r['message']];
+    }
+}
+
+if (!function_exists('sms_platform_send')) {
+    /**
+     * Send one text to several numbers through BJP's NextSMS account (a group on the
+     * shared server). The whole batch is checked against the group's monthly limit
+     * first: if it does not fit, nothing is sent. Each number gets its own sms_logs row,
+     * with NextSMS's message id for the delivery report, and its charge (parts x price).
+     *
+     * @param string[] $msisdns normalised numbers (255…)
+     * @return array{sent:int,failed:int,ids:int[],reason:?string,parts:int,remaining:int}
+     */
+    function sms_platform_send(PDO $pdo, array $cfg, array $msisdns, string $message, $created_by = null, ?string $name = null): array
+    {
+        $plat  = $cfg['platform'];
+        $sw    = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
+        $nums  = array_values(array_unique(array_filter(array_map('strval', $msisdns), static fn($n) => strlen($n) >= 10)));
+        $parts = vk_sms_parts($message);
+        $out   = ['sent' => 0, 'failed' => 0, 'ids' => [], 'reason' => null, 'parts' => $parts * count($nums), 'remaining' => 0];
+        if (!$nums) {
+            $out['reason'] = $sw ? 'Hakuna namba sahihi ya simu.' : 'No valid phone number.';
+            return $out;
+        }
+        $maxParts = vk_sms_is_gsm($message) ? 15 : 10; // NextSMS refuses longer texts
+        if ($parts > $maxParts) {
+            $out['reason'] = $sw ? "Ujumbe ni mrefu mno: sehemu $parts, kiwango cha juu ni $maxParts. Ufupishe."
+                                 : "The message is too long: $parts parts, the most is $maxParts. Please shorten it.";
+            return $out;
+        }
+        sms_ensure_logs_table($pdo);
+        $used  = vk_sms_month_usage($pdo)['parts'];
+        $check = vk_sms_check($plat, !empty($cfg['has_gateway']), $used, $out['parts'], $sw);
+        $out['remaining'] = $check['remaining'];
+        if (!$check['ok']) {
+            $out['reason'] = $check['reason'];
+            return $out;
+        }
+
+        $ins = $pdo->prepare("INSERT INTO sms_logs (recipient_phone, recipient_name, message, status, provider, segments, created_by)
+                              VALUES (?, ?, ?, 'queued', 'nextsms', ?, ?)");
+        $upd = $pdo->prepare("UPDATE sms_logs SET status = ?, error_message = ?, provider_message_id = ?, charge = ?, sent_at = ?
+                               WHERE sms_id = ?");
+        $charge = round($parts * (float) $plat['price'], 2);
+        foreach (array_chunk($nums, 100) as $chunk) {
+            $ids = []; // [phone, sms_id] pairs (phones as keys would turn into integers)
+            foreach ($chunk as $n) {
+                $ins->execute([$n, count($nums) === 1 ? $name : null, mb_substr($message, 0, 800), $parts, $created_by]);
+                $ids[] = [$n, (int) $pdo->lastInsertId()];
+            }
+            $ref = vk_sms_reference((string) $plat['subdomain'], $ids[0][1]);
+            [$results, $err] = vk_nextsms_send((string) $cfg['api_key'], (string) $cfg['sender_id'], $chunk, $message, $ref);
+            foreach ($ids as [$n, $id]) {
+                $r = $results[$n] ?? null;
+                $ok = $err === null && $r !== null && $r['ok'];
+                $upd->execute([
+                    $ok ? 'sent' : 'failed',
+                    $ok ? null : ($err ?? ($r['error'] ?? 'No answer from NextSMS for this number.')),
+                    $r['message_id'] ?? null,
+                    $ok ? $charge : null,
+                    $ok ? date('Y-m-d H:i:s') : null,
+                    $id,
+                ]);
+                $ok ? $out['sent']++ : $out['failed']++;
+                $out['ids'][] = $id;
+                if (!$ok && $out['reason'] === null) {
+                    $out['reason'] = $err ?? ($r['error'] ?? null);
+                }
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('sms_send_bulk')) {
+    /**
+     * Send the same text to many numbers. On the shared server it goes to NextSMS in
+     * batches (and the monthly limit is checked for the whole lot first); on a single
+     * site each number is sent through the group's own gateway, as before.
+     *
+     * @return array{sent:int,failed:int,reason:?string}
+     */
+    function sms_send_bulk(array $phones, string $message, array $opts = []): array
+    {
+        global $pdo;
+        $nums = [];
+        foreach ($phones as $p) {
+            $n = sms_normalize_phone($p);
+            if ($n !== '' && strlen($n) >= 10) {
+                $nums[$n] = true;
+            }
+        }
+        // array keys that look like numbers come back as integers: phones are text.
+        $nums = array_map('strval', array_keys($nums));
+        $message = trim($message);
+        $cfg = $pdo instanceof PDO ? sms_get_config($pdo) : [];
+        if (isset($cfg['platform'])) {
+            $r = sms_platform_send($pdo, $cfg, $nums, $message, $opts['created_by'] ?? ($_SESSION['user_id'] ?? null));
+            return ['sent' => $r['sent'], 'failed' => $r['failed'] ?: ($r['sent'] === 0 ? count($nums) : 0), 'reason' => $r['reason']];
+        }
+        $sent = 0; $failed = 0; $reason = null;
+        foreach ($nums as $n) {
+            $r = sms_send($n, $message, $opts);
+            if ($r['success']) {
+                $sent++;
+            } else {
+                $failed++;
+                $reason = $reason ?? $r['message'];
+            }
+        }
+        return ['sent' => $sent, 'failed' => $failed, 'reason' => $reason];
     }
 }

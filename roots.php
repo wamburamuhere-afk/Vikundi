@@ -286,6 +286,7 @@ $routes = [
     'petty_cash' => ACCOUNTS_DIR . '/petty_cash.php',
     'actions/save_petty_cash' => ROOT_DIR . '/actions/save_petty_cash.php',
     'actions/save_member_entrance_fee' => ROOT_DIR . '/actions/save_member_entrance_fee.php',
+    'api/sms/request_sender' => API_DIR . '/sms/request_sender.php',
     'actions/fetch_petty_cash' => ROOT_DIR . '/actions/fetch_petty_cash.php',
     'actions/approve_petty_cash' => ROOT_DIR . '/actions/approve_petty_cash.php',
     'actions/delete_petty_cash' => ROOT_DIR . '/actions/delete_petty_cash.php',

@@ -32,6 +32,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['flash'] = "Request #$id saved. The worker on the server picks it up within a minute.";
             redirect("/requests/$id");
         }
+    } elseif ($action === 'sms') {
+        // SMS through BJP's NextSMS account: settings, or an answer to the group's Sender ID request.
+        $op = (string) ($_POST['op'] ?? '');
+        $params = match ($op) {
+            'settings' => ['op' => 'settings', 'enabled' => !empty($_POST['sms_enabled']),
+                           'limit' => ctype_digit((string) ($_POST['sms_limit'] ?? '')) ? (int) $_POST['sms_limit'] : -1,
+                           'price' => is_numeric($_POST['sms_price'] ?? '') ? round((float) $_POST['sms_price'], 2) : -1],
+            'approve'  => ['op' => 'approve', 'name' => strtoupper(trim((string) ($_POST['sender_id'] ?? '')))],
+            'reject'   => ['op' => 'reject', 'note' => trim((string) ($_POST['note'] ?? ''))],
+            default    => ['op' => ''],
+        };
+        $errors = vk_req_validate('sms', $g['subdomain'], $params);
+        if ($errors) {
+            $actionError = implode(' ', $errors);
+        } else {
+            $id = queue_request((int) $me['id'], 'sms', $g['subdomain'], $params);
+            $_SESSION['flash'] = "Request #$id saved. The worker on the server picks it up within a minute.";
+            redirect("/requests/$id");
+        }
     } else {
         $id = queue_request((int) $me['id'], $action, $g['subdomain']);
         $_SESSION['flash'] = "Request #$id saved. The worker on the server picks it up within a minute.";
@@ -46,8 +65,11 @@ $now = time();
 $base = (string) admin_config()['base_domain'];
 $features = vk_features_parse($g['features'] ?? null);
 $hasFeatureColumn = array_key_exists('features', $g);
+$hasSms = array_key_exists('sms', $g);
+$sms = vk_sms_parse($g['sms'] ?? null);
+$smsUsage = data_sms_usage((int) $g['id']);
 
-layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $requests, $history, $now, $base, $allowed, $pending, $actionError, $features, $hasFeatureColumn) {
+layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $requests, $history, $now, $base, $allowed, $pending, $actionError, $features, $hasFeatureColumn, $hasSms, $sms, $smsUsage) {
     $url = 'https://' . $g['subdomain'] . '.' . $base;
     $guide = $url . '/guide';
     $bk = vk_admin_backup_state($backup[1] ?? null, $now);
@@ -61,6 +83,7 @@ layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $reques
         <?= status_badge($g['status']) ?>
         <?php if ((int) $g['is_demo']): ?><span class="vk-chip">Demo group</span><?php endif; ?>
         <?php foreach (vk_feature_catalog() as $k => $f): if (!$features[$k]): ?><span class="vk-chip"><?= e($f['label']) ?> off</span><?php endif; endforeach; ?>
+        <?php if ($sms['status'] === 'requested'): ?><span class="vk-chip demo">Sender ID request</span><?php endif; ?>
       </div>
     </div>
     <?php if ($g['status'] === 'active'): ?>
@@ -151,6 +174,88 @@ layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $reques
           <span class="form-text ms-2">Takes effect within a minute, when the worker runs.</span>
           <?php endif; ?>
         </form>
+        <?php endif; ?>
+      </div>
+    </div>
+
+    <div class="col-12">
+      <div class="vk-card">
+        <h2><i class="bi bi-chat-dots"></i>SMS</h2>
+        <p class="help">SMS goes through BJP's NextSMS account, with the group's own Sender ID. At the monthly limit sending stops, and the group sees why.</p>
+        <?php if (!$hasSms): ?>
+          <p class="small text-danger mb-0">The registry has no SMS column yet. Run <code>database/control/add_sms.sql</code> as MySQL root.</p>
+        <?php else:
+          $smsOk = !$pending && in_array('sms', $allowed, true);
+          $thisMonth = $smsUsage[0] ?? null;
+          $used = ($thisMonth && $thisMonth['ym'] === date('Y-m')) ? (int) $thisMonth['parts'] : 0;
+          $pct = $sms['monthly_limit'] > 0 ? (int) round($used * 100 / $sms['monthly_limit']) : 0; ?>
+        <div class="vk-stats">
+          <div class="vk-stat <?= $sms['sender_id'] !== '' ? 'green' : 'grey' ?>"><span class="ic"><i class="bi bi-person-badge"></i></span>
+            <span><span class="num d-block fs-6"><?= $sms['sender_id'] !== '' ? e($sms['sender_id']) : 'None' ?></span><span class="lbl d-block">Sender ID<?= $sms['enabled'] ? '' : ' (SMS off)' ?></span></span></div>
+          <div class="vk-stat <?= $pct >= 100 ? 'red' : ($pct >= 80 ? 'amber' : '') ?>"><span class="ic"><i class="bi bi-send"></i></span>
+            <span><span class="num d-block fs-6"><?= number_format($used) ?> / <?= number_format($sms['monthly_limit']) ?></span><span class="lbl d-block">SMS this month (<?= $pct ?>%)</span></span></div>
+          <div class="vk-stat"><span class="ic"><i class="bi bi-cash-coin"></i></span>
+            <span><span class="num d-block fs-6">TSh <?= number_format((float) ($thisMonth && $thisMonth['ym'] === date('Y-m') ? $thisMonth['cost'] : 0)) ?></span><span class="lbl d-block">To charge this month</span></span></div>
+        </div>
+
+        <?php if ($sms['status'] === 'requested'): ?>
+        <div class="alert alert-warning">
+          <strong>Sender ID request: <?= e($sms['requested_name']) ?></strong>
+          <span class="small text-secondary">asked <?= $sms['requested_at'] ? e(vk_admin_when(db_time($sms['requested_at']), $now)) : '' ?></span>
+          <?php if ($sms['request_reason'] !== ''): ?><div class="small">"<?= e($sms['request_reason']) ?>"</div><?php endif; ?>
+          <div class="small mt-1">Register it with NextSMS first, then approve it with the name exactly as NextSMS shows it.</div>
+          <?php if ($smsOk): ?>
+          <div class="row g-2 mt-1">
+            <form method="post" class="col-md-6 d-flex gap-2"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="approve">
+              <input class="form-control form-control-sm" name="sender_id" value="<?= e($sms['requested_name']) ?>" maxlength="11" required>
+              <button class="btn btn-success btn-sm">Approve</button></form>
+            <form method="post" class="col-md-6 d-flex gap-2"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="reject">
+              <input class="form-control form-control-sm" name="note" placeholder="Reason the group will see" maxlength="300" required>
+              <button class="btn btn-outline-danger btn-sm">Reject</button></form>
+          </div>
+          <?php endif; ?>
+        </div>
+        <?php elseif ($sms['status'] === 'rejected'): ?>
+          <p class="small text-secondary">Last request <strong><?= e($sms['requested_name']) ?></strong> was rejected: <?= e($sms['decision_note']) ?></p>
+        <?php endif; ?>
+
+        <?php if ($smsOk): ?>
+        <div class="row g-3">
+          <div class="col-lg-7">
+            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="settings">
+              <label class="vk-switch form-switch mb-2" for="sms_enabled">
+                <input class="form-check-input" type="checkbox" role="switch" id="sms_enabled" name="sms_enabled" value="1"<?= $sms['enabled'] ? ' checked' : '' ?>>
+                <span><strong>SMS on</strong><small>Off stops all sending for this group.</small></span></label>
+              <div class="row g-2">
+                <div class="col-6"><label class="form-label small" for="sms_limit">Monthly limit (SMS)</label>
+                  <input class="form-control form-control-sm" id="sms_limit" name="sms_limit" type="number" min="0" max="1000000" value="<?= (int) $sms['monthly_limit'] ?>" required></div>
+                <div class="col-6"><label class="form-label small" for="sms_price">Price per SMS (TSh)</label>
+                  <input class="form-control form-control-sm" id="sms_price" name="sms_price" type="number" min="0" max="10000" step="0.01" value="<?= e((string) $sms['price']) ?>" required></div>
+              </div>
+              <button class="btn btn-primary btn-sm mt-2">Save SMS settings</button>
+            </form>
+          </div>
+          <div class="col-lg-5">
+            <details<?= $sms['sender_id'] === '' && $sms['status'] !== 'requested' ? ' open' : '' ?>>
+              <summary class="small fw-semibold">Set the Sender ID directly</summary>
+              <form method="post" class="d-flex gap-2 mt-2"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="approve">
+                <input class="form-control form-control-sm" name="sender_id" value="<?= e($sms['sender_id']) ?>" placeholder="UKUUMSAKUZI" maxlength="11" required>
+                <button class="btn btn-outline-primary btn-sm">Set</button></form>
+              <div class="form-text">For a name already registered with NextSMS. Exactly as NextSMS shows it.</div>
+            </details>
+          </div>
+        </div>
+        <?php endif; ?>
+
+        <?php if ($smsUsage): ?>
+        <div class="table-responsive mt-3"><table class="table table-sm mb-0">
+          <thead><tr><th>Month</th><th>Messages</th><th>SMS</th><th>Failed</th><th>To charge</th></tr></thead>
+          <tbody><?php foreach ($smsUsage as $u): ?>
+            <tr><td><?= e(date('M Y', strtotime($u['ym'] . '-01'))) ?></td><td><?= number_format((int) $u['messages']) ?></td><td><?= number_format((int) $u['parts']) ?></td>
+                <td><?= number_format((int) $u['failed']) ?></td><td>TSh <?= number_format((float) $u['cost']) ?></td></tr>
+          <?php endforeach; ?></tbody>
+        </table></div>
+        <?php endif; ?>
         <?php endif; ?>
       </div>
     </div>

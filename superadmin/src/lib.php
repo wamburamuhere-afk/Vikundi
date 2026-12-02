@@ -183,8 +183,8 @@ if (!function_exists('vk_admin_allowed_actions')) {
     function vk_admin_allowed_actions(string $status, bool $isDemo = false): array
     {
         $actions = match ($status) {
-            'active'    => ['suspend', 'archive', 'cert', 'features'],
-            'suspended' => ['resume', 'archive', 'cert', 'features'],
+            'active'    => ['suspend', 'archive', 'cert', 'features', 'sms'],
+            'suspended' => ['resume', 'archive', 'cert', 'features', 'sms'],
             default     => [],
         };
         return ($actions && $isDemo) ? [...$actions, 'clear_demo'] : $actions;
