@@ -17,6 +17,13 @@ $money   = static fn(float $n): string => 'TSh ' . number_format($n, 0);
 $barTone = $pct >= 100 ? 'bg-danger' : ($pct >= 80 ? 'bg-warning' : 'bg-success');
 $canAsk  = $plat['status'] !== 'requested';
 
+// Contribution reminders (includes/sms_reminders.php): switched on in Group Settings.
+require_once __DIR__ . '/../../../includes/sms_reminders.php';
+$gs      = $pdo->query("SELECT setting_key, setting_value FROM group_settings WHERE setting_key IN ('sms_reminders_enabled', 'sms_reminder_last_run', 'late_fine_day')")->fetchAll(PDO::FETCH_KEY_PAIR);
+$remOn   = vk_rem_enabled($gs);
+$remNext = vk_rem_next_date(new DateTimeImmutable('today'), (int) late_settings($gs)['fine_day']);
+$remLast = json_decode((string) ($gs['sms_reminder_last_run'] ?? ''), true);
+
 require_once __DIR__ . '/../../../header.php';
 ?>
 <div class="container py-4" style="max-width: 860px;">
@@ -60,6 +67,32 @@ require_once __DIR__ . '/../../../header.php';
                 <div class="small text-muted mt-1"><?= $t('A long message counts as 2 or more SMS (160 characters each; 70 with emoji).',
                                                           'Ujumbe mrefu unahesabiwa SMS 2 au zaidi (herufi 160 kila moja; 70 ukiwa na emoji).') ?></div>
             </div></div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fw-bold"><i class="bi bi-alarm me-2 text-primary"></i><?= $t('Contribution reminders', 'Kumbukumbu za michango') ?></h6>
+            <span class="badge <?= $remOn ? 'bg-success' : 'bg-secondary' ?>"><?= $remOn ? $t('On', 'Imewashwa') : $t('Off', 'Imezimwa') ?></span>
+        </div>
+        <div class="card-body small">
+            <p class="mb-2 text-muted"><?= $t('3 days before the pay-by day, members who are behind get one SMS with the amount they owe.',
+                                              'Siku 3 kabla ya siku ya mwisho wa kulipa, wanachama wanaodaiwa wanapata SMS moja yenye kiasi wanachodaiwa.') ?></p>
+            <?php if ($remOn): ?>
+                <div><?= $t('Next reminder:', 'Kumbukumbu inayofuata:') ?> <strong><?= date('j M Y', strtotime($remNext)) ?></strong>, 09:00</div>
+            <?php endif; ?>
+            <?php if (is_array($remLast)): ?>
+                <div class="mt-1"><?= $t('Last reminder', 'Kumbukumbu ya mwisho') ?> (<?= safe_output((string) $remLast['at']) ?>):
+                    <?php if (($remLast['status'] ?? '') === 'blocked'): ?>
+                        <span class="text-danger"><?= $t('not sent', 'haikutumwa') ?> — <?= safe_output((string) $remLast['reason']) ?></span>
+                    <?php else: ?>
+                        <strong><?= (int) $remLast['sent'] ?></strong> <?= $t('sent', 'zimetumwa') ?>
+                        <?php if ((int) $remLast['failed'] > 0): ?> · <span class="text-danger"><?= (int) $remLast['failed'] ?> <?= $t('failed', 'zimeshindwa') ?></span><?php endif; ?>
+                        <?php if ((int) $remLast['skipped'] > 0): ?> · <span class="text-warning"><?= (int) $remLast['skipped'] ?> <?= $t('skipped (monthly limit reached)', 'zimerukwa (kikomo cha mwezi kimefikiwa)') ?></span><?php endif; ?>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+            <a href="<?= getUrl('group_settings') ?>" class="d-inline-block mt-2"><?= $remOn ? $t('Change in Group Settings', 'Badilisha kwenye Mipangilio ya Kikundi') : $t('Turn on in Group Settings → Late Payment Rules', 'Washa kwenye Mipangilio ya Kikundi → Sheria za Kuchelewa Kulipa') ?></a>
         </div>
     </div>
 

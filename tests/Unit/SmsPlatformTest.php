@@ -191,7 +191,7 @@ final class SmsPlatformTest extends TestCase
 
     public function testTheReminderScriptOnlyRunsFromTheServer(): void
     {
-        $this->assertMatchesRegularExpression("/if \\(PHP_SAPI !== 'cli'\\) \\{\\s*http_response_code\\(404\\);\\s*exit;/", self::src('actions/contribution_reminders.php'));
+        $this->assertMatchesRegularExpression("/if \\(PHP_SAPI !== 'cli'\\) \\{\\s*http_response_code\\(404\\);\\s*exit;/", self::src('bin/sms_reminders.php'));
         $this->assertMatchesRegularExpression("/if \\(PHP_SAPI !== 'cli'\\) \\{\\s*http_response_code\\(404\\);\\s*exit;/", self::src('bin/sms_sync.php'));
     }
 

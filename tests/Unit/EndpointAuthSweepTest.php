@@ -99,7 +99,6 @@ class EndpointAuthSweepTest extends TestCase
         // — KNOWN UNGATED, TRACKED FOR THE NEXT BATCH. Not approved. —
         // These are real defects carried deliberately so this test can ship and
         // start protecting the tree today. Remove each entry as it is fixed.
-        'actions/contribution_reminders.php' => 'SEC-016 (S2): unauthenticated SMS send to the whole membership.',
         'api/get_products.php'               => 'MAP §2.5: inherited BMS tree, unauthenticated read.',
         'api/get_stock_counts.php'           => 'MAP §2.5: inherited BMS tree, unauthenticated read.',
         'api/get_sms_templates.php'          => 'MAP §2.5: unauthenticated read of SMS templates.',

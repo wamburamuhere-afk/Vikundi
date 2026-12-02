@@ -61,6 +61,7 @@ $allowed_keys = [
     'shareout_month', 'profit_distribution_pct', 'current_cycle_year', 'auto_calculate_shareout',
     'deadline_day', 'deadline_time', 'auto_termination',
     'late_rules_enabled', 'late_rules_start_ym', 'late_fine_amount', 'late_fine_day', 'late_dormant_day',
+    'sms_reminders_enabled',
 ];
 
 $lang = $_SESSION['preferred_language'] ?? 'en';
@@ -111,6 +112,8 @@ if (isset($_POST['late_fine_day']) || isset($_POST['late_dormant_day'])) {
     }
     // The checkbox is absent when off. When on, the rule starts this month unless a month is given.
     $_POST['late_rules_enabled'] = ($_POST['late_rules_enabled'] ?? '') === '1' ? '1' : '0';
+    // The SMS reminder switch sits in the same card (includes/sms_reminders.php).
+    $_POST['sms_reminders_enabled'] = ($_POST['sms_reminders_enabled'] ?? '') === '1' ? '1' : '0';
     $vk_start = trim((string) ($_POST['late_rules_start_ym'] ?? ''));
     if ($vk_start !== '' && !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $vk_start)) {
         $vk_errors[] = $lang === 'sw' ? 'Mwezi wa kuanza si sahihi.' : 'The start month is not valid.';
