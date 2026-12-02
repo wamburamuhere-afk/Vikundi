@@ -144,3 +144,38 @@ function data_request_counts(): array
     }
     return $c;
 }
+
+/** A group's SMS use by month (newest first), from bin/sms_sync.php. [] before add_sms.sql is run. */
+function data_sms_usage(int $tenantId, int $months = 3): array
+{
+    try {
+        $st = admin_db()->prepare('SELECT * FROM sms_usage WHERE tenant_id = ? ORDER BY ym DESC LIMIT ' . max(1, min(24, $months)));
+        $st->execute([$tenantId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** Every group's SMS use this month, tenant_id => row. */
+function data_sms_usage_month(?string $ym = null): array
+{
+    try {
+        $st = admin_db()->prepare('SELECT * FROM sms_usage WHERE ym = ?');
+        $st->execute([$ym ?? date('Y-m')]);
+        return array_column($st->fetchAll(PDO::FETCH_ASSOC), null, 'tenant_id');
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** BJP's NextSMS balance as last checked, or null. */
+function data_sms_account(): ?array
+{
+    try {
+        $r = admin_db()->query('SELECT * FROM sms_account WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        return $r ?: null;
+    } catch (Throwable $e) {
+        return null;
+    }
+}

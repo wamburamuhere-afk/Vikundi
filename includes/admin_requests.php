@@ -11,12 +11,13 @@
 
 require_once __DIR__ . '/provisioning.php';
 require_once __DIR__ . '/features.php';
+require_once __DIR__ . '/sms_platform.php';
 
 if (!function_exists('vk_req_actions')) {
     /** The actions the panel may ask for. Nothing else is ever run. */
     function vk_req_actions(): array
     {
-        return ['create', 'suspend', 'resume', 'archive', 'cert', 'features', 'clear_demo'];
+        return ['create', 'suspend', 'resume', 'archive', 'cert', 'features', 'clear_demo', 'sms'];
     }
 }
 
@@ -72,6 +73,35 @@ if (!function_exists('vk_req_validate')) {
             }
             return [];
         }
+        if ($action === 'sms') {
+            if (!vk_tenant_valid_subdomain($sub)) {
+                return ['Not a valid group address.'];
+            }
+            $op = (string) ($params['op'] ?? '');
+            if ($op === 'settings') {
+                $limit = $params['limit'] ?? null;
+                $price = $params['price'] ?? null;
+                if (!is_bool($params['enabled'] ?? null)) {
+                    return ['SMS must be on or off.'];
+                }
+                if (!is_int($limit) || $limit < 0 || $limit > 1000000) {
+                    return ['Monthly limit: a whole number from 0 to 1,000,000.'];
+                }
+                if (!is_numeric($price) || (float) $price < 0 || (float) $price > 10000) {
+                    return ['Price per SMS: 0 to 10,000.'];
+                }
+                return [];
+            }
+            if ($op === 'approve') {
+                return ($why = vk_sms_sender_problem((string) ($params['name'] ?? ''))) ? [$why] : [];
+            }
+            if ($op === 'reject') {
+                $note = trim((string) ($params['note'] ?? ''));
+                return ($note === '' || mb_strlen($note) > 300 || preg_match('/[\x00-\x1F\x7F]/', $note))
+                    ? ['Give a reason for the group: up to 300 characters.'] : [];
+            }
+            return ['Unknown SMS change.'];
+        }
         if ($action !== 'create') {
             return vk_tenant_valid_subdomain($sub) ? [] : ['Not a valid group address.'];
         }
@@ -116,6 +146,13 @@ if (!function_exists('vk_req_command_args')) {
         }
         if ($action === 'clear_demo') {
             return ['--clear-demo=' . $sub];
+        }
+        if ($action === 'sms') {
+            return match ((string) ($params['op'] ?? '')) {
+                'settings' => ['--sms=' . $sub, '--set=' . vk_sms_spec((bool) $params['enabled'], (int) $params['limit'], (float) $params['price'])],
+                'approve'  => ['--sms=' . $sub, '--approve=' . strtoupper(trim((string) $params['name']))],
+                'reject'   => ['--sms=' . $sub, '--reject=' . trim((string) $params['note'])],
+            };
         }
         if ($action !== 'create') {
             return ['--' . $action . '=' . $sub];
@@ -197,6 +234,7 @@ if (!function_exists('vk_req_audit_action')) {
             'cert'    => 'update certificate',
             'features' => 'set features',
             'clear_demo' => 'clear demo data',
+            'sms'     => 'SMS settings',
             default   => $action,
         };
     }

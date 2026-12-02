@@ -43,12 +43,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         vk_api_error(422, 'message_required', 'message is required.');
     }
 
-    $sent = 0;
-    $failed = 0;
-    foreach ($recipients as $phone) {
-        $r = sms_send($phone, $message, ['created_by' => $callerId]);
-        $r['success'] ? $sent++ : $failed++;
-    }
+    // One limit check and a few gateway calls for the whole list (sms_send_bulk).
+    $r = sms_send_bulk($recipients, $message, ['created_by' => $callerId]);
+    $sent = $r['sent'];
+    $failed = $r['failed'];
 
     $_SESSION['user_id'] = $callerId; // logCreate() reads the session
     logCreate('SMS', $message . ' → ' . count($recipients) . ' recipient(s)', 'SMS', $callerId);

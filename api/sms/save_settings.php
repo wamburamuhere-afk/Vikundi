@@ -27,6 +27,11 @@ try {
         http_response_code(405);
         throw new Exception($is_sw ? 'Njia si sahihi.' : 'Method not allowed.');
     }
+    // On the shared server SMS goes through BJP's account; a group has no gateway to set.
+    if (vk_sms_platform() !== null) {
+        http_response_code(403);
+        throw new Exception($is_sw ? 'SMS ya kikundi hiki inasimamiwa na BJP Technologies.' : 'SMS for this group is managed by BJP Technologies.');
+    }
 
     $gateways = sms_gateways();
     $provider = trim($_POST['sms_provider'] ?? '');
