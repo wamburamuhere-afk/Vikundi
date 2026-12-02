@@ -17,3 +17,5 @@ GRANT SELECT ON vikundi_control.superadmins TO 'vikundi_admin'@'localhost';
 GRANT UPDATE (failed_attempts, locked_until, last_login_at, last_login_ip, password_hash, password_changed_at)
     ON vikundi_control.superadmins TO 'vikundi_admin'@'localhost';
 GRANT SELECT, INSERT ON vikundi_control.admin_audit_log TO 'vikundi_admin'@'localhost';
+GRANT SELECT ON vikundi_control.sms_usage TO 'vikundi_admin'@'localhost';
+GRANT SELECT ON vikundi_control.sms_account TO 'vikundi_admin'@'localhost';

@@ -18,6 +18,10 @@
  *   php bin/provision_tenant.php --archive=wisewallet     (final backup, then offline for good; deletes nothing)
  *   php bin/provision_tenant.php --features=ukuu --set=shares:off,dividends:off
  *                                                         (which optional features the group has; see includes/features.php)
+ *   php bin/provision_tenant.php --sms=ukuu --approve=UKUUMSAKUZI   (the Sender ID, exactly as NextSMS registered it)
+ *   php bin/provision_tenant.php --sms=ukuu --reject="Name taken"   (answer the group's Sender ID request)
+ *   php bin/provision_tenant.php --sms=ukuu --set=enabled:on,limit:1000,price:15
+ *                                                         (SMS through BJP's NextSMS account; see includes/sms_platform.php)
  *   php bin/provision_tenant.php --clear-demo=pamoja     (a demo group signs up: remove the sample data,
  *                                                         keep the Chairperson; the group is then a real one)
  *   php bin/provision_tenant.php --list
@@ -46,6 +50,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../includes/provisioning.php';
 require_once __DIR__ . '/../includes/features.php';
+require_once __DIR__ . '/../includes/sms_platform.php';
 
 $args = vk_prov_parse_args($argv);
 
@@ -242,6 +247,48 @@ foreach (['suspend', 'resume', 'archive'] as $action) {
     $reg->prepare($sql)->execute([$status, $row['id']]);
     out("{$row['subdomain']}: {$row['status']} -> $status");
     server_audit($reg, "$action group", $row['subdomain'], 'done');
+    exit(0);
+}
+
+// ── --sms ────────────────────────────────────────────────────────────────────
+if (isset($args['sms'])) {
+    $row = tenant_or_fail($reg, (string) $args['sms']);
+    if (!array_key_exists('sms', $row)) {
+        fail('the registry has no sms column yet: run database/control/add_sms.sql as MySQL root.');
+    }
+    $sms = vk_sms_parse($row['sms']);
+    $now = date('Y-m-d H:i:s');
+    if (isset($args['approve'])) {
+        $name = strtoupper(trim((string) $args['approve']));
+        if ($why = vk_sms_sender_problem($name)) {
+            fail("--approve: $why");
+        }
+        $sms['sender_id'] = $name;
+        $sms['status'] = 'approved';
+        $sms['decided_at'] = $now;
+        $sms['decision_note'] = '';
+        $detail = "Sender ID $name approved";
+    } elseif (isset($args['reject'])) {
+        $note = trim((string) $args['reject']);
+        if ($note === '' || mb_strlen($note) > 300) {
+            fail('--reject: give a reason for the group, up to 300 characters.');
+        }
+        $sms['status'] = 'rejected';
+        $sms['decided_at'] = $now;
+        $sms['decision_note'] = $note;
+        $detail = "Sender ID request '{$sms['requested_name']}' rejected: $note";
+    } else {
+        $want = vk_sms_spec_parse((string) ($args['set'] ?? ''));
+        if (is_string($want)) {
+            fail("--set: $want (e.g. --set=" . vk_sms_spec(true, VK_SMS_DEFAULT_LIMIT, VK_SMS_DEFAULT_PRICE) . ')');
+        }
+        $before = vk_sms_spec($sms['enabled'], $sms['monthly_limit'], $sms['price']);
+        $sms = array_merge($sms, $want);
+        $detail = "$before -> " . vk_sms_spec($sms['enabled'], $sms['monthly_limit'], $sms['price']);
+    }
+    $reg->prepare('UPDATE tenants SET sms = ? WHERE id = ?')->execute([vk_sms_encode($sms), $row['id']]);
+    out("{$row['subdomain']}: $detail");
+    server_audit($reg, 'SMS settings', $row['subdomain'], 'done', $detail);
     exit(0);
 }
 

@@ -12,6 +12,13 @@ if (!isAdmin() && !canEdit('system_settings')) {
     redirectTo('unauthorized');
 }
 
+// On the shared server SMS goes through BJP's NextSMS account: show the group's
+// Sender ID, its use this month and the Sender ID request instead of a gateway form.
+if (($plat = vk_sms_platform()) !== null) {
+    require __DIR__ . '/sms_settings_platform.php';
+    return;
+}
+
 $gateways = sms_gateways($is_sw);
 $cfg      = sms_get_config($pdo);
 $has_key  = $cfg['has_gateway'] || $cfg['api_key'] !== '';

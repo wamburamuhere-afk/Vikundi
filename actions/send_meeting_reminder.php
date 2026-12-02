@@ -40,18 +40,16 @@ try {
     }
 
     $message = vk_meeting_reminder_message($meeting, $is_sw);
-    $sent = 0; $failed = 0;
-    foreach ($rows as $phone) {
-        $r = send_sms($phone, $message);
-        if (!empty($r['success'])) { $sent++; } else { $failed++; }
-    }
+    // One limit check and a few gateway calls for the whole membership (sms_send_bulk).
+    $r = sms_send_bulk($rows, $message);
+    $sent = $r['sent']; $failed = $r['failed'];
 
     logCreate('Meetings', "SMS reminder: $sent sent", "MEETING#$meeting_id");
 
     if ($sent === 0) {
-        echo json_encode(['success' => false, 'message' => $is_sw
+        echo json_encode(['success' => false, 'message' => $r['reason'] ?: ($is_sw
             ? "Hakuna SMS iliyotumwa (angalia mipangilio ya SMS)."
-            : "No messages were sent (check the SMS gateway settings)."]);
+            : "No messages were sent (check the SMS gateway settings).")]);
         exit;
     }
 

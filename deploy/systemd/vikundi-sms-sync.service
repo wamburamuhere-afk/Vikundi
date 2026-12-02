@@ -1,0 +1,13 @@
+# SMS on the shared server: carries Sender ID requests and SMS use to the super-admin
+# panel, collects NextSMS delivery reports, checks the balance (bin/sms_sync.php).
+# Install: sudo cp deploy/systemd/vikundi-sms-sync.* /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now vikundi-sms-sync.timer
+# Logs:    journalctl -u vikundi-sms-sync -n 50
+[Unit]
+Description=Vikundi SMS sync (NextSMS)
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/vikundi/app
+ExecStart=/usr/bin/php /srv/vikundi/app/bin/sms_sync.php

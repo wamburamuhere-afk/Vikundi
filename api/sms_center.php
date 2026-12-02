@@ -135,17 +135,18 @@ try {
             if (empty($recipients)) sms_api_fail($is_sw ? 'Weka angalau namba moja sahihi ya simu.' : 'Enter at least one valid phone number.');
             if ($message === '')   sms_api_fail($is_sw ? 'Andika ujumbe.' : 'Message is required.');
 
-            $sent = 0; $fail = 0;
-            foreach ($recipients as $num) {
-                $r = sms_send($num, $message, ['created_by' => $user_id]);
-                $r['success'] ? $sent++ : $fail++;
-            }
+            // One limit check and a few gateway calls for the whole list (sms_send_bulk).
+            $r = sms_send_bulk($recipients, $message, ['created_by' => $user_id]);
+            $sent = $r['sent']; $fail = $r['failed'];
 
             logCreate('SMS', $message . ' → ' . count($recipients) . ' recipient(s)', 'SMS', $user_id);
 
             $msg = $is_sw
                 ? "Imetumwa kwa $sent" . ($fail ? ", imeshindwa $fail" : '') . '.'
                 : "Sent to $sent" . ($fail ? ", $fail failed" : '') . '.';
+            if ($sent === 0 && $r['reason']) {
+                $msg = $r['reason']; // e.g. the monthly limit, or no approved Sender ID
+            }
             echo json_encode(['success' => $sent > 0, 'message' => $msg, 'sent_count' => $sent, 'fail_count' => $fail]);
             break;
 
