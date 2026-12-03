@@ -64,6 +64,7 @@ $migrations = [
     'add_member_entrance_fee.php', // customers.entrance_fee (NULL = the group's fee), for cs_entrance_for()
     'add_sms_platform_columns.php', // sms_logs.charge / provider_message_id / delivery, for BJP's NextSMS account
     'add_sms_reminders.php', // sms_reminder_log (one contribution SMS reminder per member per month), includes/sms_reminders.php
+    'add_sms_purchases.php', // sms_purchases (the group's copy of its prepaid SMS bundles, from the registry via bin/sms_sync.php)
 ];
 
 echo "== Vikundi database migrations ==\n";

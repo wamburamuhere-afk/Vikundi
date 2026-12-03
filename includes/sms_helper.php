@@ -464,8 +464,9 @@ if (!function_exists('send_sms')) {
 if (!function_exists('sms_platform_send')) {
     /**
      * Send one text to several numbers through BJP's NextSMS account (a group on the
-     * shared server). The whole batch is checked against the group's monthly limit
-     * first: if it does not fit, nothing is sent. Each number gets its own sms_logs row,
+     * shared server). The whole batch is checked against the group's SMS balance first:
+     * if it does not fit, nothing is sent. A per-group lock holds from the check to the
+     * last log row, so two sends at once can't both spend the same balance. Each number gets its own sms_logs row,
      * with NextSMS's message id for the delivery report, and its charge (parts x price).
      *
      * @param string[] $msisdns normalised numbers (255…)
@@ -489,13 +490,31 @@ if (!function_exists('sms_platform_send')) {
             return $out;
         }
         sms_ensure_logs_table($pdo);
-        $used  = vk_sms_month_usage($pdo)['parts'];
-        $check = vk_sms_check($plat, !empty($cfg['has_gateway']), $used, $out['parts'], $sw);
-        $out['remaining'] = $check['remaining'];
-        if (!$check['ok']) {
-            $out['reason'] = $check['reason'];
+        $lock = 'vk_sms_' . substr((string) $plat['subdomain'], 0, 50);
+        if ((int) $pdo->query('SELECT GET_LOCK(' . $pdo->quote($lock) . ', 30)')->fetchColumn() !== 1) {
+            $out['reason'] = $sw ? 'Ujumbe mwingine unatumwa sasa hivi. Jaribu tena baada ya muda mfupi.'
+                                 : 'Another message is being sent right now. Please try again in a moment.';
             return $out;
         }
+        try {
+            $check = vk_sms_check($plat, !empty($cfg['has_gateway']), vk_sms_balance($pdo, $plat)['left'], $out['parts'], $sw);
+            $out['remaining'] = $check['remaining'];
+            if (!$check['ok']) {
+                $out['reason'] = $check['reason'];
+                return $out;
+            }
+            return sms_platform_deliver($pdo, $cfg, $nums, $message, $parts, $created_by, $name, $out);
+        } finally {
+            $pdo->query('SELECT RELEASE_LOCK(' . $pdo->quote($lock) . ')');
+        }
+    }
+}
+
+if (!function_exists('sms_platform_deliver')) {
+    /** The sending half of sms_platform_send(), once the balance is checked: log, send, record. */
+    function sms_platform_deliver(PDO $pdo, array $cfg, array $nums, string $message, int $parts, $created_by, ?string $name, array $out): array
+    {
+        $plat = $cfg['platform'];
 
         $ins = $pdo->prepare("INSERT INTO sms_logs (recipient_phone, recipient_name, message, status, provider, segments, created_by)
                               VALUES (?, ?, ?, 'queued', 'nextsms', ?, ?)");
@@ -528,6 +547,7 @@ if (!function_exists('sms_platform_send')) {
                 }
             }
         }
+        $out['remaining'] = max(0, $out['remaining'] - $parts * $out['sent']); // what is left after this send
         return $out;
     }
 }
@@ -535,7 +555,7 @@ if (!function_exists('sms_platform_send')) {
 if (!function_exists('sms_send_bulk')) {
     /**
      * Send the same text to many numbers. On the shared server it goes to NextSMS in
-     * batches (and the monthly limit is checked for the whole lot first); on a single
+     * batches (and the SMS balance is checked for the whole lot first); on a single
      * site each number is sent through the group's own gateway, as before.
      *
      * @return array{sent:int,failed:int,reason:?string}
