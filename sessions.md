@@ -4,6 +4,31 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-03 — A member's second phone (and a working Edit Member form)
+
+**Branch:** `feat/member-second-phone`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU members changed numbers part-way, so their M-Koba payments come from two numbers. The payments from the other number went unmatched.
+
+**What changed:**
+- **M-Koba import matches every number a member has:** `phone`, `mobile` (now labelled "Simu ya pili / Second phone") and `mpesa_number`. These are existing columns, so there is no schema change.
+  - `txn_phone_index()` reads all three.
+  - It counts a member once even when two of their numbers are equal. The member import copied `phone` into `mobile`, and that must not look like a shared phone.
+  - A number that belongs to two different members is still shared, so it stays unmatched and is never guessed.
+- **Edit Member form fixed:**
+  - It posted to a bare `process_edit_customer.php`, which no route serves, so saving never worked. It now posts to `getUrl('api/process_edit_customer')` with the CSRF token, and returns to the member details page.
+  - `api/process_edit_customer.php` now requires the CSRF token.
+  - It updates only the fields the form sends. Before, `city` and `tax_id` (not on the form) were wiped to NULL on every save.
+  - The second-phone box shows empty when it only repeats the main phone.
+- **Member details page** shows the second phone and the M-Koba number when they differ from the main phone.
+
+**Checked:**
+- The handler was run through a real POST on the local database: the second phone was saved, `city` and `tax_id` were kept, and a bad token was refused. The row was restored afterwards.
+- **Tests:** 5 new in `TransactionImportTest`. Suite: 2,882 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-12-02 — Contribution SMS reminders
 
 **Branch:** `feat/sms-reminders`

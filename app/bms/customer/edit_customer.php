@@ -342,11 +342,12 @@ $dynamicAttachments = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 </div>
 
                                 <div class="col-md-6 mb-3">
-                                    <label for="mobile" class="form-label">Mobile</label>
+                                    <label for="mobile" class="form-label">Simu ya pili (Second phone)</label>
                                     <div class="input-group">
                                         <span class="input-group-text"><i class="bi bi-phone"></i></span>
-                                        <input type="tel" name="mobile" id="mobile" class="form-control" value="<?= htmlspecialchars($customer['mobile'] ?? '') ?>">
+                                        <input type="tel" name="mobile" id="mobile" class="form-control" value="<?= htmlspecialchars(($customer['mobile'] ?? '') !== ($customer['phone'] ?? '') ? ($customer['mobile'] ?? '') : '') ?>" placeholder="Mfano: 0712345678">
                                     </div>
+                                    <small class="text-muted">Kama alibadilisha namba, weka namba nyingine hapa. Malipo ya M-Koba kutoka namba yoyote kati ya hizi yatamtambua.</small>
                                 </div>
 
                                 <div class="col-md-6 mb-3">
@@ -2149,6 +2150,7 @@ $(document).ready(function() {
 
         // Get form data
         const formData = new FormData(this);
+        formData.append('csrf_token', $('meta[name="csrf-token"]').attr('content') || '');
 
         // Add dynamic attachments count for server-side validation
         const totalDynamicAttachments = Object.keys(attachmentData).length;
@@ -2156,7 +2158,7 @@ $(document).ready(function() {
 
         // AJAX request
         $.ajax({
-            url: 'process_edit_customer.php',
+            url: '<?= getUrl('api/process_edit_customer') ?>',
             type: 'POST',
             data: formData,
             dataType: 'json',
@@ -2173,7 +2175,7 @@ $(document).ready(function() {
                     $('html, body').animate({ scrollTop: 0 }, 500);
                     
                     setTimeout(function() {
-                        window.location.href = 'customer_details.php?id=<?= $customer['customer_id'] ?>';
+                        window.location.href = '<?= getUrl('customers/details') ?>?id=<?= (int) $customer['customer_id'] ?>';
                     }, 2000);
                 } else {
                     $('#form-message').html('<div class="alert alert-danger">' + response.message + '</div>');

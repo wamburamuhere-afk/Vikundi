@@ -152,6 +152,12 @@ $labels = [
                 <hr class="my-3 mx-2">
                 <div class="text-start small px-2">
                     <p class="mb-1 text-muted"><i class="bi bi-telephone text-primary me-1"></i> <?= safe_output($customer['phone']) ?></p>
+                    <?php if (!empty($customer['mobile']) && $customer['mobile'] !== $customer['phone']): ?>
+                    <p class="mb-1 text-muted"><i class="bi bi-phone text-primary me-1"></i> <?= safe_output($customer['mobile']) ?> <span class="small">(<?= $isSw ? 'simu ya pili' : 'second phone' ?>)</span></p>
+                    <?php endif; ?>
+                    <?php if (!empty($customer['mpesa_number']) && !in_array($customer['mpesa_number'], [$customer['phone'], $customer['mobile']], true)): ?>
+                    <p class="mb-1 text-muted"><i class="bi bi-phone-vibrate text-primary me-1"></i> <?= safe_output($customer['mpesa_number']) ?> <span class="small">(M-Koba)</span></p>
+                    <?php endif; ?>
                     <p class="mb-0 text-muted"><i class="bi bi-envelope text-primary me-1"></i> <span class="text-break"><?= safe_output($customer['email']) ?></span></p>
                 </div>
             </div>
