@@ -194,17 +194,30 @@ function unmatched_rows_to_csv(array $rows): string
  * of a search through every member (a 3,000-row statement took over a minute).
  * A phone two members share keeps both, so txn_pick_member() still refuses to guess.
  *
- * @param array $rows each [customer_id, phone] (or ['customer_id' => …, 'phone' => …])
+ * A row may carry more than one number: 'phone', 'mobile' (the second phone, for a
+ * member who changed numbers) and 'mpesa_number' (the M-Koba number). M-Koba money
+ * from any of them finds the member. One member listed twice under the same number
+ * (phone and mobile equal) counts once, so it isn't mistaken for a shared phone.
+ *
+ * @param array $rows each [customer_id, phone] or ['customer_id' => …, 'phone' => …, 'mobile' => …, 'mpesa_number' => …]
  * @return array<string,int[]>
  */
 function txn_phone_index(array $rows): array
 {
     $index = [];
     foreach ($rows as $r) {
-        $id    = (int) ($r['customer_id'] ?? $r[0] ?? 0);
-        $phone = mkoba_normalize_phone((string) ($r['phone'] ?? $r[1] ?? ''));
-        if ($id > 0 && strlen($phone) === 9) {
-            $index[$phone][] = $id;
+        $id = (int) ($r['customer_id'] ?? $r[0] ?? 0);
+        if ($id <= 0) {
+            continue;
+        }
+        $numbers = array_key_exists('customer_id', $r)
+            ? [$r['phone'] ?? '', $r['mobile'] ?? '', $r['mpesa_number'] ?? '']
+            : [$r[1] ?? ''];
+        foreach ($numbers as $raw) {
+            $phone = mkoba_normalize_phone((string) $raw);
+            if (strlen($phone) === 9 && !in_array($id, $index[$phone] ?? [], true)) {
+                $index[$phone][] = $id;
+            }
         }
     }
     return $index;

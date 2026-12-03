@@ -73,12 +73,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['upload_file'])) {
     $imported = 0; $skipped = 0; $duplicates = 0; $unmatched = []; $sciTransIds = 0;
     unset($_SESSION['import_unmatched']); // clear any rejects held from a prior import
 
-    // Every active member's phone, read once (a lookup per row instead of a search).
-    // More than one member on a phone = a shared phone: never guess (txn_pick_member).
+    // Every active member's numbers (phone, second phone, M-Koba number), read once
+    // (a lookup per row instead of a search). More than one member on a number = a
+    // shared phone: never guess (txn_pick_member).
     $phoneIndex = txn_phone_index($pdo->query("
-        SELECT c.customer_id, c.phone FROM customers c
+        SELECT c.customer_id, c.phone, c.mobile, c.mpesa_number FROM customers c
         JOIN users u ON c.user_id = u.user_id
-        WHERE u.status = 'active' AND c.is_deceased = 0 AND c.phone IS NOT NULL AND c.phone <> ''
+        WHERE u.status = 'active' AND c.is_deceased = 0
     ")->fetchAll(PDO::FETCH_ASSOC));
     $dupByReceipt = $pdo->prepare("SELECT COUNT(*) FROM contributions WHERE mkoba_receipt = ? AND member_id = ?");
     $dupByRow     = $pdo->prepare("SELECT COUNT(*) FROM contributions WHERE member_id = ? AND amount = ? AND contribution_date = ?");

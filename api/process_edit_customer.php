@@ -3,6 +3,7 @@ require_once __DIR__ . '/../roots.php';
 require_once __DIR__ . '/../includes/config.php';
 require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../core/permissions.php';
+require_once __DIR__ . '/../includes/require_csrf.php';  // valid CSRF token
 
 header('Content-Type: application/json');
 
@@ -70,6 +71,10 @@ try {
         'nok_house_number' => $_POST['nok_house_number'] ?? null,
         'updated_by' => $_SESSION['user_id']
     ];
+    // Only the fields the form sent: a field it doesn't have (e.g. city, tax_id) keeps
+    // its value instead of being wiped to NULL on every save.
+    $alwaysSet = ['customer_name', 'first_name', 'middle_name', 'last_name', 'updated_by'];
+    $data = array_filter($data, static fn($k) => in_array($k, $alwaysSet, true) || array_key_exists($k, $_POST), ARRAY_FILTER_USE_KEY);
 
     // Handle File Uploads
     $upload_dir = vk_storage_path('uploads/customers') . '/';
