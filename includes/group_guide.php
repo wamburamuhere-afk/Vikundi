@@ -118,6 +118,7 @@ if (!function_exists('vk_guide_sections')) {
         $addr = (string) $ctx['address'];
         $shares = !empty($ctx['shares']);
         $dividends = !empty($ctx['dividends']);
+        $loans = !array_key_exists('loans', $ctx) || !empty($ctx['loans']); // on unless the group switched it off
         $leaders = $t('Chairperson, Secretary, Treasurer', 'Mwenyekiti, Katibu, Mweka Hazina');
         $s = [];
 
@@ -136,8 +137,8 @@ if (!function_exists('vk_guide_sections')) {
         ];
         if (!empty($ctx['demo'])) {
             $welcome['notes'][] = ['important', $t(
-                'This is a demo. The members, payments and loans you see are samples, put there so you can try every page. When the group signs up, BJP Technologies removes them all and the group starts clean; your login stays.',
-                'Huu ni mfumo wa majaribio (demo). Wanachama, malipo na mikopo mnayoona ni sampuli, vimewekwa ili mjaribu kila ukurasa. Kikundi kikijiunga rasmi, BJP Technologies huviondoa vyote na kikundi kinaanza upya; akaunti yako inabaki.'
+                'This is a demo. The members, payments' . ($loans ? ' and loans' : '') . ' you see are samples, put there so you can try every page. When the group signs up, BJP Technologies removes them all and the group starts clean; your login stays.',
+                'Huu ni mfumo wa majaribio (demo). Wanachama, malipo' . ($loans ? ' na mikopo' : '') . ' mnayoona ni sampuli, vimewekwa ili mjaribu kila ukurasa. Kikundi kikijiunga rasmi, BJP Technologies huviondoa vyote na kikundi kinaanza upya; akaunti yako inabaki.'
             )];
         }
         $s[] = $welcome;
@@ -164,8 +165,8 @@ if (!function_exists('vk_guide_sections')) {
             'steps' => [],
             'table' => ['head' => [$t('Menu', 'Menyu'), $t('What it holds', 'Kilichomo')], 'rows' => [
                 ['Management', $t('Members and meetings.', 'Wanachama na mikutano.')],
-                ['Finance', $t('Contributions, loans, fines, expenses' . ($dividends ? ' and dividends' : '') . '. Your own records are under My Information.',
-                               'Michango, mikopo, faini, matumizi' . ($dividends ? ' na gawio' : '') . '. Kumbukumbu zako binafsi ziko chini ya My Information.')],
+                ['Finance', $t('Contributions, ' . ($loans ? 'loans, ' : '') . 'fines, expenses' . ($dividends ? ' and dividends' : '') . '. Your own records are under My Information.',
+                               'Michango, ' . ($loans ? 'mikopo, ' : '') . 'faini, matumizi' . ($dividends ? ' na gawio' : '') . '. Kumbukumbu zako binafsi ziko chini ya My Information.')],
                 ['Reports', $t('Statements and reports.', 'Taarifa na ripoti.')],
                 ['Administration', $t('Group settings and user accounts. The Chairperson only.', 'Mipangilio ya kikundi na akaunti za watumiaji. Mwenyekiti pekee.')],
                 [$t('Your name, top right', 'Jina lako, juu kulia'), 'My Profile, My Settings, Logout.'],
@@ -190,20 +191,26 @@ if (!function_exists('vk_guide_sections')) {
             'steps' => [],
             'table' => ['head' => [$t('Role', 'Nafasi'), $t('What they do', 'Wanachofanya')], 'rows' => [
                 [$t('Chairperson', 'Mwenyekiti (Chairperson)'), $t('Everything, including user accounts and all settings.', 'Kila kitu, ikiwemo akaunti za watumiaji na mipangilio yote.')],
-                [$t('Secretary', 'Katibu (Secretary)'), $t('Members, meetings, payments, loans, fines, reports and Group Settings.', 'Wanachama, mikutano, malipo, mikopo, faini, ripoti na Mipangilio ya Kikundi.')],
-                [$t('Treasurer', 'Mweka Hazina (Treasurer)'), $t('Payments, M-KOBA statements, paying out loans, repayments, fines and reports.', 'Malipo, taarifa za M-KOBA, kutoa mikopo, marejesho, faini na ripoti.')],
-                [$t('Member', 'Mwanachama (Member)'), $t('Sees their own savings, loans and statements under My Information, and can apply for a loan.', 'Huona akiba yake, mikopo na taarifa zake chini ya My Information, na anaweza kuomba mkopo.')],
+                [$t('Secretary', 'Katibu (Secretary)'), $loans
+                    ? $t('Members, meetings, payments, loans, fines, reports and Group Settings.', 'Wanachama, mikutano, malipo, mikopo, faini, ripoti na Mipangilio ya Kikundi.')
+                    : $t('Members, meetings, payments, fines, reports and Group Settings.', 'Wanachama, mikutano, malipo, faini, ripoti na Mipangilio ya Kikundi.')],
+                [$t('Treasurer', 'Mweka Hazina (Treasurer)'), $loans
+                    ? $t('Payments, M-KOBA statements, paying out loans, repayments, fines and reports.', 'Malipo, taarifa za M-KOBA, kutoa mikopo, marejesho, faini na ripoti.')
+                    : $t('Payments, M-KOBA statements, fines and reports.', 'Malipo, taarifa za M-KOBA, faini na ripoti.')],
+                [$t('Member', 'Mwanachama (Member)'), $loans
+                    ? $t('Sees their own savings, loans and statements under My Information, and can apply for a loan.', 'Huona akiba yake, mikopo na taarifa zake chini ya My Information, na anaweza kuomba mkopo.')
+                    : $t('Sees their own savings and statements under My Information.', 'Huona akiba yake na taarifa zake chini ya My Information.')],
             ]],
-            'notes' => [['note', $t('Nobody can approve, pay out or record a repayment on their own loan. Another leader must do it.',
-                                    'Hakuna anayeweza kuidhinisha, kutoa au kurekodi rejesho la mkopo wake mwenyewe. Kiongozi mwingine ndiye hufanya hivyo.')]],
+            'notes' => $loans ? [['note', $t('Nobody can approve, pay out or record a repayment on their own loan. Another leader must do it.',
+                                    'Hakuna anayeweza kuidhinisha, kutoa au kurekodi rejesho la mkopo wake mwenyewe. Kiongozi mwingine ndiye hufanya hivyo.')]] : [],
         ];
 
         // ── First steps ──────────────────────────────────────────────────────
         $s[] = [
             'id' => 'rules', 'part' => 'first', 'title' => $t("Set the group's rules first", 'Weka kanuni za kikundi kwanza'),
             'who' => $t('Chairperson or Secretary', 'Mwenyekiti au Katibu'),
-            'intro' => $t('Every calculation in the system reads the group\'s rules. Set them before the first payment or loan is recorded.',
-                          'Kila hesabu kwenye mfumo husoma kanuni za kikundi. Ziweke kabla malipo au mkopo wa kwanza haujarekodiwa.'),
+            'intro' => $t('Every calculation in the system reads the group\'s rules. Set them before the first payment' . ($loans ? ' or loan' : '') . ' is recorded.',
+                          'Kila hesabu kwenye mfumo husoma kanuni za kikundi. Ziweke kabla malipo' . ($loans ? ' au mkopo' : '') . ' wa kwanza haujarekodiwa.'),
             'steps' => array_values(array_filter([
                 $t('The Chairperson opens Administration › Main Settings. The Secretary opens Management › Group Settings.',
                    'Mwenyekiti anafungua Administration › Main Settings. Katibu anafungua Management › Group Settings.'),
@@ -215,12 +222,14 @@ if (!function_exists('vk_guide_sections')) {
                     : $t('Under Funds, set the Social Fund amount and the membership deposit.', 'Chini ya Funds, weka kiasi cha Mfuko wa Jamii na amana ya uanachama.'),
                 $t('If the group fines late payers, switch on the late-payment rules and set the fine and the days.',
                    'Kama kikundi kinatoza faini kwa wanaochelewa kulipa, washa kanuni za kuchelewa na weka faini na tarehe.'),
-                $t('Scroll to Loan Types and add each kind of loan the group offers: interest, longest period, limit, guarantors and late penalty.',
-                   'Shuka hadi Loan Types na ongeza kila aina ya mkopo kikundi kinachotoa: riba, muda mrefu zaidi, kikomo, wadhamini na adhabu ya kuchelewa.'),
+                $loans ? $t('Scroll to Loan Types and add each kind of loan the group offers: interest, longest period, limit, guarantors and late penalty.',
+                   'Shuka hadi Loan Types na ongeza kila aina ya mkopo kikundi kinachotoa: riba, muda mrefu zaidi, kikomo, wadhamini na adhabu ya kuchelewa.') : null,
                 $t('Press SAVE GROUP SETTINGS.', 'Bonyeza SAVE GROUP SETTINGS.'),
             ])),
-            'notes' => [['important', $t('Rules apply from the day they are saved. A change to a loan type applies to new loans only.',
-                                         'Kanuni hutumika kuanzia siku zinapohifadhiwa. Badiliko la aina ya mkopo linahusu mikopo mipya tu.')]],
+            'notes' => [['important', $loans
+                ? $t('Rules apply from the day they are saved. A change to a loan type applies to new loans only.',
+                     'Kanuni hutumika kuanzia siku zinapohifadhiwa. Badiliko la aina ya mkopo linahusu mikopo mipya tu.')
+                : $t('Rules apply from the day they are saved.', 'Kanuni hutumika kuanzia siku zinapohifadhiwa.')]],
         ];
 
         $s[] = [
@@ -247,8 +256,11 @@ if (!function_exists('vk_guide_sections')) {
             $rulesSection['intro'] = $t("What $name's settings say now. Change them under Group Settings.", "Kile ambacho mipangilio ya $name inasema sasa. Ibadilishe kupitia Group Settings.");
             $rulesSection['table'] = ['head' => [$t('Rule', 'Kanuni'), $t('Now', 'Sasa')], 'rows' => vk_guide_rules_rows($ctx['figures'], $sw, $shares)];
         } else {
-            $rulesSection['notes'][] = ['note', $t("Sign in and open this guide again to see $name's own contribution, Social Fund, deadlines and loan types here.",
-                                                   "Ingia kwenye mfumo na ufungue mwongozo huu tena kuona mchango, Mfuko wa Jamii, tarehe za mwisho na aina za mikopo za $name hapa.")];
+            $rulesSection['notes'][] = ['note', $loans
+                ? $t("Sign in and open this guide again to see $name's own contribution, Social Fund, deadlines and loan types here.",
+                     "Ingia kwenye mfumo na ufungue mwongozo huu tena kuona mchango, Mfuko wa Jamii, tarehe za mwisho na aina za mikopo za $name hapa.")
+                : $t("Sign in and open this guide again to see $name's own contribution, Social Fund and deadlines here.",
+                     "Ingia kwenye mfumo na ufungue mwongozo huu tena kuona mchango, Mfuko wa Jamii na tarehe za mwisho za $name hapa.")];
         }
         $s[] = $rulesSection;
 
@@ -306,7 +318,7 @@ if (!function_exists('vk_guide_sections')) {
             'notes' => [],
         ];
 
-        $s[] = [
+        if ($loans) $s[] = [
             'id' => 'loans', 'part' => 'running', 'title' => $t('Loans, from application to repayment', 'Mikopo, kuanzia maombi hadi marejesho'),
             'who' => $leaders,
             'steps' => [
@@ -356,10 +368,10 @@ if (!function_exists('vk_guide_sections')) {
             ];
         }
 
-        $reports = [
+        $reports = $loans ? [
             ['Loan Portfolio', $t('Every loan: paid out, repaid, still owed and penalties, with overdue instalments.', 'Kila mkopo: uliotolewa, uliorejeshwa, unaodaiwa na adhabu, pamoja na marejesho yaliyochelewa.')],
             ['Loan Income & Repayments', $t('Each repayment split into loan, interest and penalty.', 'Kila rejesho limegawanywa kuwa mkopo, riba na adhabu.')],
-        ];
+        ] : [];
         if ($shares) {
             $reports[] = ['Shares Register', $t("Each member's share capital and share of the group.", 'Mtaji wa hisa wa kila mwanachama na sehemu yake kwenye kikundi.')];
         }
@@ -394,16 +406,16 @@ if (!function_exists('vk_guide_sections')) {
         $s[] = [
             'id' => 'faq', 'part' => 'help', 'title' => $t('Questions leaders often ask', 'Maswali ambayo viongozi huuliza mara nyingi'),
             'steps' => [],
-            'table' => ['head' => [$t('Question', 'Swali'), $t('Answer', 'Jibu')], 'rows' => [
+            'table' => ['head' => [$t('Question', 'Swali'), $t('Answer', 'Jibu')], 'rows' => array_values(array_filter([
                 [$t('A member paid, but it does not show.', 'Mwanachama amelipa, lakini haionekani.'),
                  $t('It has not been approved yet. Approve it under Finance › Contributions.', 'Bado haijaidhinishwa. Iidhinishe kupitia Finance › Contributions.')],
                 [$t('An M-KOBA payment came in as unmatched.', 'Malipo ya M-KOBA yamekuja kama unmatched.'),
                  $t("The phone that paid is on no member. Correct the member's phone and import the statement again.", 'Namba iliyolipa haipo kwa mwanachama yeyote. Rekebisha namba ya mwanachama na uingize taarifa tena.')],
-                [$t('A loan is stuck at Awaiting guarantors.', 'Mkopo umekwama kwenye Awaiting guarantors.'),
-                 $t('Each guarantor must accept, or a leader records their written agreement on the loan.', 'Kila mdhamini lazima akubali, au kiongozi arekodi makubaliano yake ya maandishi kwenye mkopo.')],
+                $loans ? [$t('A loan is stuck at Awaiting guarantors.', 'Mkopo umekwama kwenye Awaiting guarantors.'),
+                 $t('Each guarantor must accept, or a leader records their written agreement on the loan.', 'Kila mdhamini lazima akubali, au kiongozi arekodi makubaliano yake ya maandishi kwenye mkopo.')] : null,
                 [$t('I forgot my password.', 'Nimesahau nenosiri langu.'),
                  $t('The Chairperson sets a new one under Administration › Users. If the Chairperson is locked out, contact BJP Technologies.', 'Mwenyekiti anakuwekea jipya kupitia Administration › Users. Kama Mwenyekiti amefungiwa, wasiliana na BJP Technologies.')],
-            ]],
+            ]))],
             'notes' => [],
         ];
 

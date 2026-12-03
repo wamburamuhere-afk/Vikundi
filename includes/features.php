@@ -25,6 +25,7 @@ if (!function_exists('vk_feature_catalog')) {
         return [
             'shares'    => ['label' => 'Shares',    'help' => 'Share price, the Shares contribution type, the Shares Register and share balances.'],
             'dividends' => ['label' => 'Dividends', 'help' => 'The Dividends page and each member\'s dividend on My Home.'],
+            'loans'     => ['label' => 'Loans',     'help' => 'Loans, My Loans, loan types, the loan reports and every loan page or endpoint.'],
         ];
     }
 }
@@ -37,6 +38,35 @@ if (!function_exists('vk_feature_setting_keys')) {
             'shares'    => ['share_price', 'shares_from_monthly'],
             'dividends' => ['dividend_distribute_pct'],
         ];
+    }
+}
+
+if (!function_exists('vk_route_feature')) {
+    /**
+     * The feature a route belongs to, or null. Loans has some 60 routes (pages,
+     * actions, ajax and api endpoints, many from the old BMS base), so the router
+     * blocks them all in one place by name: any route with "loan" or "loans" as a
+     * word ("loans/details", "my_loans", "actions/save_loan_type", "api/get_loans.php").
+     */
+    function vk_route_feature(string $route): ?string
+    {
+        return preg_match('~(^|[/_])loans?([/_.]|$)~i', $route) ? 'loans' : null;
+    }
+}
+
+if (!function_exists('vk_script_feature')) {
+    /**
+     * The feature of a PHP file Apache runs directly (api/, ajax/ and actions/ files
+     * skip the router), from its path inside the code folder; null for any other file.
+     */
+    function vk_script_feature(string $codeDir, string $scriptFile): ?string
+    {
+        $codeDir = rtrim(str_replace('\\', '/', $codeDir), '/') . '/';
+        $scriptFile = str_replace('\\', '/', $scriptFile);
+        if ($scriptFile === '' || !str_starts_with($scriptFile, $codeDir)) {
+            return null;
+        }
+        return vk_route_feature(substr($scriptFile, strlen($codeDir)));
     }
 }
 

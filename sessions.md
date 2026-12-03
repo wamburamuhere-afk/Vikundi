@@ -4,6 +4,133 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-03 — SMS to all members, members who owe, or leaders
+
+**Branch:** `feat/sms-audiences`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss: the SMS Center only let leaders pick members one by one.
+
+**What changed:**
+- **Compose SMS → "Send to"** has four choices: Members I choose (as before), All active members, Members who owe contributions, and Leaders (`includes/sms_audiences.php`).
+  - An active member has an active member record and login, and isn't deceased.
+  - "Owing" uses the same arrears as the member's statement, as of today.
+  - Leaders are found with `vk_role_is_leadership()`.
+  - Each member's main phone is used (the second phone if there is no main one). One phone gets one SMS.
+- **Before sending to a group of members** the box shows "X members · Y SMS · TSh Z · N SMS left", red when the balance can't cover it, and asks for confirmation. The whole list goes through one balance check (`sms_send_bulk`), so it's sent in full or not at all.
+- **`{{member_name}}`:** the compose box promised it, but nothing ever filled it in, so members would have got the placeholder text. The hint is gone, and a message with `{{…}}` is now refused with a clear reason.
+- **Security:** `api/sms_center.php` had no CSRF check, though it sends paid SMS. It now requires the token, and the page sends it on every POST (send, resend, delete).
+
+**Checked:**
+- On scratch: 25 active, 18 owing, 3 leaders, and `pick` never touches the database.
+- The `audience` action was called for real. A send without the token was refused.
+- **Tests:** `SmsAudiencesTest` (6). Suite: 2,899 tests pass, 15 skipped.
+
+---
+
+## Session — 2026-12-03 — Prepaid SMS bundles replace the monthly limit
+
+**Branch:** `feat/sms-bundles`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss asked to see SMS bought, sent and left, and the history of purchases. Groups now buy SMS from BJP instead of getting a monthly allowance. TSh 15 per SMS.
+
+**How it works:**
+- **Balance = SMS bought − SMS parts sent since the first purchase** (`count_from`). Failed sends are free. Bundles don't expire.
+- `bought` and `count_from` live in `tenants.sms` (the group already reads its row), and `monthly_limit` is gone. A group with no purchase can't send.
+- **Purchases** are recorded in the panel (a group's SMS card → Record), then the worker runs `provision_tenant.php --sms=<g> --buy=N [--date --ref --note --by]`.
+  - The amount is always SMS × the group's price.
+  - The purchase row and the new total are saved in one transaction, with the tenant row locked.
+- **Mistakes:** `--reverse=<id> --note=why` adds a negative row. Nothing is ever updated or deleted: the provisioner only gets INSERT, and a purchase can be reversed only once (UNIQUE `reverses_id`).
+- **Sending** (`sms_platform_send`) checks the balance under a per-group `GET_LOCK`, from the check to the last log row, so two sends at once can't spend the same SMS.
+- **Reminders** use the balance. If more members are behind than there are SMS left, the ones owing most get the SMS first, as before.
+- **`bin/sms_sync.php`** (every 5 minutes):
+  - writes each group's sent count to `sms_balance`, for the panel;
+  - copies new purchases into the group's own `sms_purchases`, for its page.
+  - It does nothing for bundles until the SQL below is run.
+
+**Screens:**
+- **Group SMS page** (`sms_settings_platform.php`), now the SMS dashboard:
+  - Bought / Sent / Left cards (with TSh) and the Sender ID;
+  - a banner when the balance is low (≤100 SMS or ≤10%) or empty;
+  - a 12-month chart of SMS sent and bought;
+  - the purchase history, with corrections marked.
+- **Leaders' dashboard:** an "SMS left" strip, amber when low and red when empty.
+- **Panel, group page:** Bought / Sent / Left, the Record purchase form, the purchase table with Reverse, and the settings (on/off and price only).
+- **Panel, groups list:** "SMS left" for each group with a low/empty chip, and "Sold to groups, not yet sent" against the NextSMS balance (red if BJP holds less than it sold).
+
+**Server steps after release:**
+1. `mysql -u root -p vikundi_control < database/control/add_sms_purchases.sql`
+2. Panel → UKUU → SMS → Record 1,000 SMS (the opening credit).
+
+**Checked:**
+- **Provisioner on a throwaway registry** (in the scratch DB, restored after):
+  - buy 1,000 → TSh 15,000; buy 500, reverse it, reverse it again (refused);
+  - a reversal of a reversal, no note, 0 SMS and a future date were all refused;
+  - the new price applies to later buys;
+  - the old `monthly_limit` is dropped from the stored settings.
+- **Group side on scratch:**
+  - balance counts only sends after the first purchase, and failed sends are free;
+  - the 12-month trend is right;
+  - copying the same purchase twice is ignored;
+  - a send with nothing left is refused before NextSMS, and the lock is released.
+- The SMS page was rendered as a leader with no PHP errors, and a screenshot was checked.
+- **Tests:** `SmsPlatformTest` was rewritten for bundles (19 tests), and `AdminRequestsTest` was updated. Suite: 2,893 tests pass, 15 skipped.
+
+---
+
+## Session — 2026-12-03 — Loans as a per-group feature (off for UKUU)
+
+**Branch:** `feat/loans-feature-switch`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU doesn't lend. Their boss asked for the loan parts to be removed from their site.
+
+**What changed:**
+- **`loans` joins Shares and Dividends** in `vk_feature_catalog()`. The panel's Features card shows it automatically. The provisioner's `--set` now needs `loans:on|off` as well. A group saved before this keeps loans on.
+- **Blocked in two places**, because there are about 60 loan routes, many left over from the BMS base:
+  - **the router:** `handleRoute()` answers 404 for any route `vk_route_feature()` names `loans` ("loan(s)" as a word: `my_loans`, `loans/details`, `actions/loan_action`, `api/get_loans.php`…), as JSON for api/ajax/actions;
+  - **direct files:** Apache runs `api/`, `ajax/` and `actions/` files without the router, so `includes/tenant_config.php` (the shared server's prepend) checks the running script with `vk_script_feature()`.
+- **Hidden when off:**
+  - the Finance › Loans and My Loans menu entries, and the two loan reports (the Reports heading names only what the group has);
+  - the Loan Types card in Group Settings and its script;
+  - the loan card and the guarantee banner on My Home;
+  - the guide's loans chapter, the Loan Types step, the loan reports, the guarantor question and the loan wording in roles, menus and rules.
+- **Nothing is deleted.** Switching it on brings everything back.
+
+**Server step:** none. Set it from the panel: UKUU → Features → untick Loans → Save.
+
+**Checked:**
+- `handleRoute()` was run as a group with loans off: `my_loans` and `loans/details` gave the 404 page, `api/loan_preview` gave JSON 404. With loans on, nothing was blocked. `manage_contributions` was never blocked.
+- **Tests:** 6 new (`GroupFeaturesTest`, `GroupGuideTest`), and the existing feature tests were updated for the third switch. Suite: 2,888 tests pass, 15 skipped.
+
+---
+
+## Session — 2026-12-03 — A member's second phone (and a working Edit Member form)
+
+**Branch:** `feat/member-second-phone`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU members changed numbers part-way, so their M-Koba payments come from two numbers. The payments from the other number went unmatched.
+
+**What changed:**
+- **M-Koba import matches every number a member has:** `phone`, `mobile` (now labelled "Simu ya pili / Second phone") and `mpesa_number`. These are existing columns, so there is no schema change.
+  - `txn_phone_index()` reads all three.
+  - It counts a member once even when two of their numbers are equal. The member import copied `phone` into `mobile`, and that must not look like a shared phone.
+  - A number that belongs to two different members is still shared, so it stays unmatched and is never guessed.
+- **Edit Member form fixed:**
+  - It posted to a bare `process_edit_customer.php`, which no route serves, so saving never worked. It now posts to `getUrl('api/process_edit_customer')` with the CSRF token, and returns to the member details page.
+  - `api/process_edit_customer.php` now requires the CSRF token.
+  - It updates only the fields the form sends. Before, `city` and `tax_id` (not on the form) were wiped to NULL on every save.
+  - The second-phone box shows empty when it only repeats the main phone.
+- **Member details page** shows the second phone and the M-Koba number when they differ from the main phone.
+
+**Checked:**
+- The handler was run through a real POST on the local database: the second phone was saved, `city` and `tax_id` were kept, and a bad token was refused. The row was restored afterwards.
+- **Tests:** 5 new in `TransactionImportTest`. Suite: 2,882 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-12-02 — Contribution SMS reminders
 
 **Branch:** `feat/sms-reminders`

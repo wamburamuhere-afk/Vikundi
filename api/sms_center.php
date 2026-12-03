@@ -5,7 +5,10 @@
  * Mirrors api/email_center.php: session + RBAC gate, prepared statements,
  * audit logging, uniform { success, ... } envelope.
  *
- * Actions: list, get, search_recipients, send, resend, delete
+ * Actions: list, get, search_recipients, audience, send, resend, delete
+ *
+ * A message goes to members picked by hand, or to an audience: all active members,
+ * those who owe contributions, or the leaders (includes/sms_audiences.php).
  */
 
 require_once __DIR__ . '/../roots.php';
@@ -14,6 +17,8 @@ require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../core/permissions.php';
 require_once __DIR__ . '/../includes/activity_logger.php';
 require_once __DIR__ . '/../includes/sms_helper.php';
+require_once __DIR__ . '/../includes/sms_audiences.php';
+require_once __DIR__ . '/../includes/require_csrf.php';  // send / resend / delete need the page's token
 
 header('Content-Type: application/json');
 
@@ -118,34 +123,64 @@ try {
             echo json_encode(['results' => $results]);
             break;
 
+        case 'audience':
+            // Before sending: how many it reaches, what it costs, and what is left.
+            if (!canCreate($page_key)) sms_api_fail($is_sw ? 'Huna ruhusa ya kutuma.' : 'You do not have permission to send SMS.', 403);
+            $aud = (string) ($_GET['audience'] ?? '');
+            if (!isset(vk_aud_names()[$aud]) || $aud === 'pick') sms_api_fail($is_sw ? 'Chagua wapokeaji.' : 'Choose who to send to.');
+            $count = count(vk_aud_members($pdo, $aud));
+            $partsEach = max(1, vk_sms_parts(trim((string) ($_GET['message'] ?? ''))));
+            $plat = vk_sms_platform();
+            echo json_encode([
+                'success' => true,
+                'count'   => $count,
+                'sms'     => $count * $partsEach,
+                'cost'    => $plat ? round($count * $partsEach * (float) $plat['price']) : null,
+                'left'    => $plat ? vk_sms_balance($pdo, $plat)['left'] : null,
+            ]);
+            break;
+
         case 'send':
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') sms_api_fail($is_sw ? 'Njia si sahihi.' : 'POST required.', 405);
             if (!canCreate($page_key)) sms_api_fail($is_sw ? 'Huna ruhusa ya kutuma.' : 'You do not have permission to send SMS.', 403);
 
-            $raw     = $_POST['recipients'] ?? '';
+            $aud     = (string) ($_POST['audience'] ?? 'pick');
             $message = trim($_POST['message'] ?? '');
-            // Split on comma/semicolon/space/newline; normalise + dedupe.
-            $parts = preg_split('/[\s,;]+/', (string)$raw, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if (!isset(vk_aud_names()[$aud])) sms_api_fail($is_sw ? 'Chagua wapokeaji.' : 'Choose who to send to.');
             $recipients = [];
-            foreach ($parts as $p) {
-                $n = sms_normalize_phone($p);
-                if ($n !== '' && strlen($n) >= 10 && !in_array($n, $recipients, true)) $recipients[] = $n;
+            if ($aud === 'pick') {
+                // Split on comma/semicolon/space/newline; normalise + dedupe.
+                $parts = preg_split('/[\s,;]+/', (string) ($_POST['recipients'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                foreach ($parts as $p) {
+                    $n = sms_normalize_phone($p);
+                    if ($n !== '' && strlen($n) >= 10 && !in_array($n, $recipients, true)) $recipients[] = $n;
+                }
+            } else {
+                $recipients = array_column(vk_aud_members($pdo, $aud), 'phone');
             }
 
-            if (empty($recipients)) sms_api_fail($is_sw ? 'Weka angalau namba moja sahihi ya simu.' : 'Enter at least one valid phone number.');
+            if (empty($recipients)) {
+                sms_api_fail($aud === 'pick'
+                    ? ($is_sw ? 'Weka angalau namba moja sahihi ya simu.' : 'Enter at least one valid phone number.')
+                    : ($is_sw ? 'Hakuna mwanachama mwenye namba ya simu kwenye kundi hili.' : 'No member in this group has a phone number.'));
+            }
             if ($message === '')   sms_api_fail($is_sw ? 'Andika ujumbe.' : 'Message is required.');
+            if (vk_aud_has_placeholder($message)) {
+                sms_api_fail($is_sw ? 'Ujumbe una {{...}}: maneno hayo hayajazwi kwa kila mwanachama. Yaondoe kabla ya kutuma.'
+                                    : 'The message has a {{...}} placeholder: it is not filled in for each member. Remove it before sending.');
+            }
 
-            // One limit check and a few gateway calls for the whole list (sms_send_bulk).
+            // One balance check and a few gateway calls for the whole list (sms_send_bulk).
             $r = sms_send_bulk($recipients, $message, ['created_by' => $user_id]);
             $sent = $r['sent']; $fail = $r['failed'];
 
-            logCreate('SMS', $message . ' → ' . count($recipients) . ' recipient(s)', 'SMS', $user_id);
+            logCreate('SMS', $message . ' → ' . count($recipients) . ' recipient(s)' . ($aud !== 'pick' ? ' (' . vk_aud_names()[$aud][0] . ')' : ''), 'SMS', $user_id);
 
             $msg = $is_sw
                 ? "Imetumwa kwa $sent" . ($fail ? ", imeshindwa $fail" : '') . '.'
                 : "Sent to $sent" . ($fail ? ", $fail failed" : '') . '.';
             if ($sent === 0 && $r['reason']) {
-                $msg = $r['reason']; // e.g. the monthly limit, or no approved Sender ID
+                $msg = $r['reason']; // e.g. not enough SMS left, or no approved Sender ID
             }
             echo json_encode(['success' => $sent > 0, 'message' => $msg, 'sent_count' => $sent, 'fail_count' => $fail]);
             break;

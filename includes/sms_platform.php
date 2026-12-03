@@ -6,19 +6,24 @@
  *   - The API token is in a server-only file, /etc/vikundi/sms.php (never in a group's
  *     database, never in git). A group cannot see it.
  *   - Each group's SMS settings are in the registry, tenants.sms (JSON), set from the
- *     super-admin panel: the approved Sender ID, on/off, the monthly limit in SMS parts
- *     and the price per part. The group reads them with its registry row, like Features.
+ *     super-admin panel: the approved Sender ID, on/off, the price per SMS part, and the
+ *     SMS it has bought. The group reads them with its registry row, like Features.
+ *   - SMS are prepaid. A group buys a bundle from BJP (recorded in the panel, kept in the
+ *     registry's sms_purchases, copied to the group's own sms_purchases by sms_sync);
+ *     `bought` is the total. Its balance is bought minus the SMS parts it has sent since
+ *     `count_from` (the first purchase), counted from its own sms_logs.
  *   - A group asks for a Sender ID on its SMS Settings page; bin/sms_sync.php carries the
  *     request to the panel, where the super-admin approves it with the exact registered
  *     name, or rejects it.
- *   - Before anything is sent the monthly limit is checked: at the limit, sending stops.
+ *   - Before anything is sent the balance is checked: when it can't cover the message,
+ *     nothing is sent.
  *
  * On a single site (no registry) none of this applies and the group's own gateway
  * settings are used, as before (includes/sms_helper.php).
  */
 
-const VK_SMS_DEFAULT_LIMIT = 1000;  // SMS parts a month
 const VK_SMS_DEFAULT_PRICE = 15.0;  // TSh per SMS part
+const VK_SMS_LOW_LEFT      = 100;   // warn when this few SMS are left (or 10% of what was bought)
 const VK_NEXTSMS_BASE      = 'https://messaging-service.co.tz';
 
 if (!function_exists('vk_sms_defaults')) {
@@ -28,8 +33,9 @@ if (!function_exists('vk_sms_defaults')) {
             'enabled'        => true,
             'sender_id'      => '',      // the approved Sender ID, exactly as NextSMS registered it
             'status'         => 'none',  // none | requested | approved | rejected (the latest request)
-            'monthly_limit'  => VK_SMS_DEFAULT_LIMIT,
             'price'          => VK_SMS_DEFAULT_PRICE,
+            'bought'         => 0,       // SMS parts bought, all purchases less reversals
+            'count_from'     => null,    // sends from this time count against what was bought
             'requested_name' => '',
             'request_reason' => '',
             'requested_at'   => null,
@@ -48,8 +54,9 @@ if (!function_exists('vk_sms_parse')) {
         $s['enabled']       = (bool) $s['enabled'];
         $s['sender_id']     = (string) $s['sender_id'];
         $s['status']        = in_array($s['status'], ['none', 'requested', 'approved', 'rejected'], true) ? $s['status'] : 'none';
-        $s['monthly_limit'] = max(0, (int) $s['monthly_limit']);
         $s['price']         = max(0.0, (float) $s['price']);
+        $s['bought']        = (int) $s['bought'];
+        $s['count_from']    = is_string($s['count_from']) && $s['count_from'] !== '' ? $s['count_from'] : null;
         return $s;
     }
 }
@@ -106,16 +113,25 @@ if (!function_exists('vk_sms_parts')) {
     }
 }
 
+if (!function_exists('vk_sms_low')) {
+    /** Is the balance low: VK_SMS_LOW_LEFT or fewer SMS left, or 10% of what was bought? */
+    function vk_sms_low(int $left, int $bought): bool
+    {
+        return $left <= max(VK_SMS_LOW_LEFT, (int) floor($bought * 0.1));
+    }
+}
+
 if (!function_exists('vk_sms_check')) {
     /**
-     * May this group send $newParts more SMS parts now? $usedParts is what it sent this
-     * month. Returns ['ok' => bool, 'remaining' => int, 'reason' => ?string, 'warn' => bool].
+     * May this group send $newParts more SMS parts now? $left is its balance
+     * (vk_sms_balance()). Returns ['ok' => bool, 'remaining' => int, 'reason' => ?string,
+     * 'warn' => bool (the balance is low after this send)].
      */
-    function vk_sms_check(array $s, bool $tokenSet, int $usedParts, int $newParts, bool $sw = false): array
+    function vk_sms_check(array $s, bool $tokenSet, int $left, int $newParts, bool $sw = false): array
     {
-        $remaining = max(0, $s['monthly_limit'] - $usedParts);
+        $remaining = max(0, $left);
         $out = ['ok' => false, 'remaining' => $remaining, 'reason' => null,
-                'warn' => $s['monthly_limit'] > 0 && ($usedParts + $newParts) >= 0.8 * $s['monthly_limit']];
+                'warn' => vk_sms_low($remaining - $newParts, (int) $s['bought'])];
         if (!$tokenSet) {
             $out['reason'] = $sw ? 'Huduma ya SMS bado haijawekwa kwenye seva. Wasiliana na BJP Technologies.'
                                  : 'SMS is not set up on the server yet. Please contact BJP Technologies.';
@@ -125,10 +141,14 @@ if (!function_exists('vk_sms_check')) {
         } elseif (!$s['enabled']) {
             $out['reason'] = $sw ? 'SMS imezimwa kwa kikundi hiki. Wasiliana na BJP Technologies.'
                                  : 'SMS is turned off for this group. Please contact BJP Technologies.';
-        } elseif ($usedParts + $newParts > $s['monthly_limit']) {
+        } elseif ($newParts > $remaining) {
             $out['reason'] = $sw
-                ? "Kikomo cha SMS cha mwezi huu kimefikiwa: zimebaki $remaining kati ya {$s['monthly_limit']}, ujumbe huu unahitaji $newParts. Wasiliana na BJP Technologies kuongeza kikomo."
-                : "This month's SMS limit is reached: $remaining of {$s['monthly_limit']} left, and this needs $newParts. Contact BJP Technologies to raise the limit.";
+                ? ($remaining === 0
+                    ? 'SMS zimeisha. Nunua SMS zaidi kutoka BJP Technologies.'
+                    : "SMS hazitoshi: zimebaki $remaining, ujumbe huu unahitaji $newParts. Nunua SMS zaidi kutoka BJP Technologies.")
+                : ($remaining === 0
+                    ? 'No SMS left. Buy more SMS from BJP Technologies.'
+                    : "Not enough SMS: $remaining left, and this needs $newParts. Buy more SMS from BJP Technologies.");
         } else {
             $out['ok'] = true;
         }
@@ -151,13 +171,16 @@ if (!function_exists('vk_sms_reference')) {
 }
 
 if (!function_exists('vk_sms_spec')) {
-    /** The settings as a command-line value: "enabled:on,limit:1000,price:15". */
-    function vk_sms_spec(bool $enabled, int $limit, float $price): string
+    /** The settings as a command-line value: "enabled:on,price:15". */
+    function vk_sms_spec(bool $enabled, float $price): string
     {
-        return 'enabled:' . ($enabled ? 'on' : 'off') . ',limit:' . $limit . ',price:' . rtrim(rtrim(number_format($price, 2, '.', ''), '0'), '.');
+        return 'enabled:' . ($enabled ? 'on' : 'off') . ',price:' . rtrim(rtrim(number_format($price, 2, '.', ''), '0'), '.');
     }
 
-    /** ['enabled' => bool, 'monthly_limit' => int, 'price' => float] from a spec, or the problem as a string. */
+    /**
+     * ['enabled' => bool, 'price' => float] from a spec, or the problem as a string.
+     * A "limit:" from a request saved before bundles replaced the monthly limit is ignored.
+     */
     function vk_sms_spec_parse(string $spec): array|string
     {
         $out = [];
@@ -165,15 +188,55 @@ if (!function_exists('vk_sms_spec')) {
             [$k, $v] = array_pad(explode(':', $pair, 2), 2, '');
             if ($k === 'enabled' && in_array($v, ['on', 'off'], true)) {
                 $out['enabled'] = $v === 'on';
-            } elseif ($k === 'limit' && ctype_digit($v) && (int) $v <= 1000000) {
-                $out['monthly_limit'] = (int) $v;
             } elseif ($k === 'price' && is_numeric($v) && (float) $v >= 0 && (float) $v <= 10000) {
                 $out['price'] = round((float) $v, 2);
+            } elseif ($k === 'limit' && ctype_digit($v)) {
+                continue;
             } else {
                 return "'$pair' is not understood";
             }
         }
-        return count($out) === 3 ? $out : 'give enabled, limit and price';
+        return count($out) === 2 ? $out : 'give enabled and price';
+    }
+}
+
+if (!function_exists('vk_sms_purchase_problem')) {
+    /**
+     * Why a purchase can't be recorded, or null: SMS is a whole number from 1 to
+     * 1,000,000; the date a real day, not in the future; reference up to 100 and note
+     * up to 300 characters, without control characters.
+     */
+    function vk_sms_purchase_problem($sms, string $date, string $ref, string $note, ?string $today = null): ?string
+    {
+        if (!is_int($sms) || $sms < 1 || $sms > 1000000) {
+            return 'SMS bought: a whole number from 1 to 1,000,000.';
+        }
+        $d = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$d || $d->format('Y-m-d') !== $date) {
+            return 'Date: YYYY-MM-DD.';
+        }
+        if ($date > ($today ?? date('Y-m-d'))) {
+            return 'Date: not in the future.';
+        }
+        if (mb_strlen($ref) > 100 || mb_strlen($note) > 300 || preg_match('/[\x00-\x1F\x7F]/', $ref . $note)) {
+            return 'Reference up to 100 characters, note up to 300, on one line.';
+        }
+        return null;
+    }
+}
+
+if (!function_exists('vk_sms_after_purchase')) {
+    /**
+     * The group's settings after a purchase (or a reversal, $sms < 0): `bought` moves by
+     * $sms, and the first purchase starts the count, so what was sent before isn't charged.
+     */
+    function vk_sms_after_purchase(array $s, int $sms, string $now): array
+    {
+        $s['bought'] = (int) $s['bought'] + $sms;
+        if ($s['count_from'] === null) {
+            $s['count_from'] = $now;
+        }
+        return $s;
     }
 }
 
@@ -250,6 +313,89 @@ if (!function_exists('vk_sms_month_usage')) {
             $r = []; // no sms_logs table yet: nothing sent
         }
         return ['messages' => (int) ($r['messages'] ?? 0), 'parts' => (int) ($r['parts'] ?? 0), 'cost' => (float) ($r['cost'] ?? 0)];
+    }
+}
+
+if (!function_exists('vk_sms_sent_since')) {
+    /** SMS parts this group has sent since a time (all time when null). 0 without sms_logs. */
+    function vk_sms_sent_since(PDO $pdo, ?string $from): int
+    {
+        try {
+            $st = $pdo->prepare("SELECT COALESCE(SUM(segments), 0) FROM sms_logs WHERE status = 'sent' AND created_at >= ?");
+            $st->execute([$from ?? '1970-01-01 00:00:00']);
+            return (int) $st->fetchColumn();
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+}
+
+if (!function_exists('vk_sms_balance')) {
+    /** This group's SMS: ['bought', 'sent' (since the count started), 'left' (never below 0)]. */
+    function vk_sms_balance(PDO $pdo, array $s): array
+    {
+        $bought = (int) $s['bought'];
+        $sent = $s['count_from'] === null ? 0 : vk_sms_sent_since($pdo, $s['count_from']);
+        return ['bought' => $bought, 'sent' => $sent, 'left' => max(0, $bought - $sent)];
+    }
+}
+
+if (!function_exists('vk_sms_ensure_purchases_table')) {
+    /**
+     * The group's copy of its SMS purchases (the registry's sms_purchases rows for this
+     * group, same ids), written by bin/sms_sync.php and read by the SMS page.
+     */
+    function vk_sms_ensure_purchases_table(PDO $pdo): void
+    {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS sms_purchases (
+            id          INT UNSIGNED  NOT NULL PRIMARY KEY,   -- the registry's id
+            sms         INT           NOT NULL,               -- negative for a correction (reversal)
+            amount      DECIMAL(12,2) NOT NULL,               -- TSh
+            price       DECIMAL(8,2)  NOT NULL,               -- TSh per SMS at the time
+            reference   VARCHAR(100)  NOT NULL DEFAULT '',
+            note        VARCHAR(300)  NOT NULL DEFAULT '',
+            bought_on   DATE          NOT NULL,
+            reverses_id INT UNSIGNED  NULL,
+            created_at  DATETIME      NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    }
+}
+
+if (!function_exists('vk_sms_purchases')) {
+    /** This group's purchases, newest first, as sms_sync copied them. [] before the first copy. */
+    function vk_sms_purchases(PDO $pdo, int $limit = 50): array
+    {
+        try {
+            return $pdo->query('SELECT * FROM sms_purchases ORDER BY bought_on DESC, id DESC LIMIT ' . max(1, min(500, $limit)))
+                       ->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+}
+
+if (!function_exists('vk_sms_monthly_sent')) {
+    /** SMS parts sent in each of the last $months months, oldest first: ['2026-01' => 120, …]. */
+    function vk_sms_monthly_sent(PDO $pdo, int $months = 12, ?string $today = null): array
+    {
+        $end = new DateTimeImmutable(($today ?? date('Y-m-d')) . ' first day of this month');
+        $out = [];
+        for ($i = $months - 1; $i >= 0; $i--) {
+            $out[$end->modify("-$i months")->format('Y-m')] = 0;
+        }
+        try {
+            $st = $pdo->prepare("SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym, COALESCE(SUM(segments), 0) AS parts
+                                   FROM sms_logs WHERE status = 'sent' AND created_at >= ? GROUP BY ym");
+            $st->execute([array_key_first($out) . '-01 00:00:00']);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                if (isset($out[$r['ym']])) {
+                    $out[$r['ym']] = (int) $r['parts'];
+                }
+            }
+        } catch (Throwable $e) {
+            // no sms_logs yet: every month 0
+        }
+        return $out;
     }
 }
 

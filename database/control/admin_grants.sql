@@ -19,3 +19,5 @@ GRANT UPDATE (failed_attempts, locked_until, last_login_at, last_login_ip, passw
 GRANT SELECT, INSERT ON vikundi_control.admin_audit_log TO 'vikundi_admin'@'localhost';
 GRANT SELECT ON vikundi_control.sms_usage TO 'vikundi_admin'@'localhost';
 GRANT SELECT ON vikundi_control.sms_account TO 'vikundi_admin'@'localhost';
+GRANT SELECT ON vikundi_control.sms_purchases TO 'vikundi_admin'@'localhost';
+GRANT SELECT ON vikundi_control.sms_balance TO 'vikundi_admin'@'localhost';

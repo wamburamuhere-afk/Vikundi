@@ -152,4 +152,58 @@ class TransactionImportTest extends TestCase
         $this->assertStringContainsString('$phoneIndex = txn_phone_index(', $src);
         $this->assertStringContainsString("'reason'     => \$whyUnmatched,", $src);
     }
+    public function testAMemberIsFoundByTheSecondPhoneAndTheMkobaNumber(): void
+    {
+        // UKUU: members who changed numbers pay from the old one and the new one.
+        $index = txn_phone_index([
+            ['customer_id' => 5, 'phone' => '0712345678', 'mobile' => '+255 754 111 222', 'mpesa_number' => '0688999000'],
+        ]);
+        $this->assertSame([5], $index['712345678']);
+        $this->assertSame([5], $index['754111222'], 'the second phone matches');
+        $this->assertSame([5], $index['688999000'], 'the M-Koba number matches');
+    }
+
+    public function testTheSameNumberTwiceOnOneMemberIsNotASharedPhone(): void
+    {
+        // The member import copied phone into mobile: that must not look like two members.
+        $index = txn_phone_index([['customer_id' => 5, 'phone' => '0712345678', 'mobile' => '255712345678', 'mpesa_number' => null]]);
+        $this->assertSame([5], $index['712345678']);
+        $this->assertSame([5, null], txn_pick_member($index['712345678']));
+    }
+
+    public function testASecondPhoneThatIsAnotherMembersPhoneIsShared(): void
+    {
+        // One member's second number is another member's main number: never guess.
+        $index = txn_phone_index([
+            ['customer_id' => 1, 'phone' => '0711000001', 'mobile' => '0711000002'],
+            ['customer_id' => 2, 'phone' => '0711000002', 'mobile' => ''],
+        ]);
+        $this->assertSame([1, 2], $index['711000002']);
+        $this->assertNull(txn_pick_member($index['711000002'])[0]);
+        $this->assertSame([1], $index['711000001']);
+    }
+
+    public function testTheImportReadsEveryNumberOfAMember(): void
+    {
+        $src = (string) file_get_contents(__DIR__ . '/../../actions/import_contributions.php');
+        $this->assertStringContainsString('SELECT c.customer_id, c.phone, c.mobile, c.mpesa_number FROM customers c', $src);
+    }
+
+    public function testTheEditMemberFormPostsToARoutedHandlerWithItsToken(): void
+    {
+        // It posted to a bare 'process_edit_customer.php', which no route serves: saving never worked.
+        $form = (string) file_get_contents(__DIR__ . '/../../app/bms/customer/edit_customer.php');
+        $this->assertStringContainsString("url: '<?= getUrl('api/process_edit_customer') ?>',", $form);
+        $this->assertStringNotContainsString("url: 'process_edit_customer.php'", $form);
+        $this->assertStringContainsString("formData.append('csrf_token'", $form);
+        $this->assertStringContainsString('name="mobile"', $form);
+
+        $roots = (string) file_get_contents(__DIR__ . '/../../roots.php');
+        $this->assertStringContainsString("'api/process_edit_customer' => API_DIR . '/process_edit_customer.php'", $roots);
+
+        $api = (string) file_get_contents(__DIR__ . '/../../api/process_edit_customer.php');
+        $this->assertStringContainsString("require_once __DIR__ . '/../includes/require_csrf.php';", $api);
+        // A field the form doesn't send (city, tax_id) keeps its value.
+        $this->assertStringContainsString('array_key_exists($k, $_POST)', $api);
+    }
 }

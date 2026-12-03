@@ -337,8 +337,8 @@ $late = late_settings($settings_raw);
                             <label class="form-check-label ms-2 fw-bold text-dark" for="sms_reminders_enabled"><?= $lt('Send an SMS reminder before the pay-by day', 'Tuma SMS ya kukumbusha kabla ya siku ya mwisho wa kulipa') ?></label>
                         </div>
                         <small class="text-muted d-block mt-1"><?= $lt(
-                            '3 days before the pay-by day above, each active member who is behind gets one SMS with the amount they owe (the same figure as their statement). Members who have paid get nothing. Each SMS counts toward the group\'s monthly SMS limit.',
-                            'Siku 3 kabla ya siku ya mwisho wa kulipa hapo juu, kila mwanachama hai anayedaiwa anapata SMS moja yenye kiasi anachodaiwa (sawa na taarifa yake). Waliolipa hawapati. Kila SMS inahesabiwa kwenye kikomo cha SMS cha mwezi cha kikundi.'
+                            '3 days before the pay-by day above, each active member who is behind gets one SMS with the amount they owe (the same figure as their statement). Members who have paid get nothing. Each SMS comes out of the group\'s SMS balance.',
+                            'Siku 3 kabla ya siku ya mwisho wa kulipa hapo juu, kila mwanachama hai anayedaiwa anapata SMS moja yenye kiasi anachodaiwa (sawa na taarifa yake). Waliolipa hawapati. Kila SMS inatoka kwenye salio la SMS la kikundi.'
                         ) ?></small>
                     </div>
                 </div>
@@ -358,6 +358,7 @@ $late = late_settings($settings_raw);
 </div>
 </form>
 
+<?php if (vk_feature('loans')): // the group has the Loans feature (includes/features.php) ?>
 <!-- AINA ZA MIKOPO — outside the settings form: each type saves on its own -->
 <div class="row g-4 mb-5">
     <div class="col-12">
@@ -499,6 +500,7 @@ $late = late_settings($settings_raw);
     </div>
 </div>
 
+<?php endif; ?>
 <script>
 function previewFile(input) {
     if (input.files && input.files[0]) {
@@ -607,6 +609,7 @@ $('#settingsForm').on('submit', function(e) {
         }
     });
 });
+<?php if (vk_feature('loans')): ?>
 // ── Loan types ───────────────────────────────────────────────────────────────
 (function () {
     const modalEl = document.getElementById('loanTypeModal');
@@ -663,6 +666,7 @@ $('#settingsForm').on('submit', function(e) {
         $.ajax({ url: url, type: 'POST', data: { action: 'toggle', id: $(this).data('id') }, dataType: 'json' }).done(done).fail(failed);
     });
 })();
+<?php endif; ?>
 </script>
 
 <?php require_once 'footer.php'; ?>

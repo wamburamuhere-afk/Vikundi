@@ -79,18 +79,30 @@ if (!function_exists('vk_req_validate')) {
             }
             $op = (string) ($params['op'] ?? '');
             if ($op === 'settings') {
-                $limit = $params['limit'] ?? null;
                 $price = $params['price'] ?? null;
                 if (!is_bool($params['enabled'] ?? null)) {
                     return ['SMS must be on or off.'];
-                }
-                if (!is_int($limit) || $limit < 0 || $limit > 1000000) {
-                    return ['Monthly limit: a whole number from 0 to 1,000,000.'];
                 }
                 if (!is_numeric($price) || (float) $price < 0 || (float) $price > 10000) {
                     return ['Price per SMS: 0 to 10,000.'];
                 }
                 return [];
+            }
+            if (in_array($op, ['buy', 'reverse'], true) && !preg_match('/^[A-Za-z0-9._-]{0,60}$/', (string) ($params['by'] ?? ''))) {
+                return ['Unknown super-admin.'];
+            }
+            if ($op === 'buy') {
+                $why = vk_sms_purchase_problem($params['sms'] ?? null, (string) ($params['date'] ?? ''),
+                                               (string) ($params['ref'] ?? ''), (string) ($params['note'] ?? ''));
+                return $why ? [$why] : [];
+            }
+            if ($op === 'reverse') {
+                $note = trim((string) ($params['note'] ?? ''));
+                if (!is_int($params['id'] ?? null) || $params['id'] < 1) {
+                    return ['Which purchase to reverse?'];
+                }
+                return ($note === '' || mb_strlen($note) > 300 || preg_match('/[\x00-\x1F\x7F]/', $note))
+                    ? ['Give the reason for the correction: up to 300 characters.'] : [];
             }
             if ($op === 'approve') {
                 return ($why = vk_sms_sender_problem((string) ($params['name'] ?? ''))) ? [$why] : [];
@@ -149,7 +161,13 @@ if (!function_exists('vk_req_command_args')) {
         }
         if ($action === 'sms') {
             return match ((string) ($params['op'] ?? '')) {
-                'settings' => ['--sms=' . $sub, '--set=' . vk_sms_spec((bool) $params['enabled'], (int) $params['limit'], (float) $params['price'])],
+                'settings' => ['--sms=' . $sub, '--set=' . vk_sms_spec((bool) $params['enabled'], (float) $params['price'])],
+                'buy'      => array_merge(['--sms=' . $sub, '--buy=' . (int) $params['sms'], '--date=' . $params['date']],
+                                          trim((string) ($params['ref'] ?? '')) !== '' ? ['--ref=' . trim((string) $params['ref'])] : [],
+                                          trim((string) ($params['note'] ?? '')) !== '' ? ['--note=' . trim((string) $params['note'])] : [],
+                                          ($params['by'] ?? '') !== '' ? ['--by=' . $params['by']] : []),
+                'reverse'  => array_merge(['--sms=' . $sub, '--reverse=' . (int) $params['id'], '--note=' . trim((string) $params['note'])],
+                                          ($params['by'] ?? '') !== '' ? ['--by=' . $params['by']] : []),
                 'approve'  => ['--sms=' . $sub, '--approve=' . strtoupper(trim((string) $params['name']))],
                 'reject'   => ['--sms=' . $sub, '--reject=' . trim((string) $params['note'])],
             };

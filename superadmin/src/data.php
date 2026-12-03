@@ -169,6 +169,28 @@ function data_sms_usage_month(?string $ym = null): array
     }
 }
 
+/** A group's SMS purchases and corrections, newest first. [] before add_sms_purchases.sql is run. */
+function data_sms_purchases(int $tenantId, int $limit = 50): array
+{
+    try {
+        $st = admin_db()->prepare('SELECT * FROM sms_purchases WHERE tenant_id = ? ORDER BY bought_on DESC, id DESC LIMIT ' . max(1, min(500, $limit)));
+        $st->execute([$tenantId]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** SMS each group has sent since its count started, tenant_id => ['sent', 'updated_at'] (bin/sms_sync.php). */
+function data_sms_balances(): array
+{
+    try {
+        return array_column(admin_db()->query('SELECT tenant_id, sent, updated_at FROM sms_balance')->fetchAll(PDO::FETCH_ASSOC), null, 'tenant_id');
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
 /** BJP's NextSMS balance as last checked, or null. */
 function data_sms_account(): ?array
 {
