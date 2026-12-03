@@ -4,6 +4,57 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-03 — Prepaid SMS bundles replace the monthly limit
+
+**Branch:** `feat/sms-bundles`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss asked to see SMS bought, sent and left, and the history of purchases. Groups now buy SMS from BJP instead of getting a monthly allowance. TSh 15 per SMS.
+
+**How it works:**
+- **Balance = SMS bought − SMS parts sent since the first purchase** (`count_from`). Failed sends are free. Bundles don't expire.
+- `bought` and `count_from` live in `tenants.sms` (the group already reads its row), and `monthly_limit` is gone. A group with no purchase can't send.
+- **Purchases** are recorded in the panel (a group's SMS card → Record), then the worker runs `provision_tenant.php --sms=<g> --buy=N [--date --ref --note --by]`.
+  - The amount is always SMS × the group's price.
+  - The purchase row and the new total are saved in one transaction, with the tenant row locked.
+- **Mistakes:** `--reverse=<id> --note=why` adds a negative row. Nothing is ever updated or deleted: the provisioner only gets INSERT, and a purchase can be reversed only once (UNIQUE `reverses_id`).
+- **Sending** (`sms_platform_send`) checks the balance under a per-group `GET_LOCK`, from the check to the last log row, so two sends at once can't spend the same SMS.
+- **Reminders** use the balance. If more members are behind than there are SMS left, the ones owing most get the SMS first, as before.
+- **`bin/sms_sync.php`** (every 5 minutes):
+  - writes each group's sent count to `sms_balance`, for the panel;
+  - copies new purchases into the group's own `sms_purchases`, for its page.
+  - It does nothing for bundles until the SQL below is run.
+
+**Screens:**
+- **Group SMS page** (`sms_settings_platform.php`), now the SMS dashboard:
+  - Bought / Sent / Left cards (with TSh) and the Sender ID;
+  - a banner when the balance is low (≤100 SMS or ≤10%) or empty;
+  - a 12-month chart of SMS sent and bought;
+  - the purchase history, with corrections marked.
+- **Leaders' dashboard:** an "SMS left" strip, amber when low and red when empty.
+- **Panel, group page:** Bought / Sent / Left, the Record purchase form, the purchase table with Reverse, and the settings (on/off and price only).
+- **Panel, groups list:** "SMS left" for each group with a low/empty chip, and "Sold to groups, not yet sent" against the NextSMS balance (red if BJP holds less than it sold).
+
+**Server steps after release:**
+1. `mysql -u root -p vikundi_control < database/control/add_sms_purchases.sql`
+2. Panel → UKUU → SMS → Record 1,000 SMS (the opening credit).
+
+**Checked:**
+- **Provisioner on a throwaway registry** (in the scratch DB, restored after):
+  - buy 1,000 → TSh 15,000; buy 500, reverse it, reverse it again (refused);
+  - a reversal of a reversal, no note, 0 SMS and a future date were all refused;
+  - the new price applies to later buys;
+  - the old `monthly_limit` is dropped from the stored settings.
+- **Group side on scratch:**
+  - balance counts only sends after the first purchase, and failed sends are free;
+  - the 12-month trend is right;
+  - copying the same purchase twice is ignored;
+  - a send with nothing left is refused before NextSMS, and the lock is released.
+- The SMS page was rendered as a leader with no PHP errors, and a screenshot was checked.
+- **Tests:** `SmsPlatformTest` was rewritten for bundles (19 tests), and `AdminRequestsTest` was updated. Suite: 2,893 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-12-03 — Loans as a per-group feature (off for UKUU)
 
 **Branch:** `feat/loans-feature-switch`

@@ -17,7 +17,7 @@
  *   - Off by default (sms_reminders_enabled). Each member gets at most one reminder
  *     per month (sms_reminder_log), so running twice sends nothing twice. If the
  *     server missed the day, the next run within the 3 days still sends.
- *   - The group's monthly SMS limit: when the members behind outnumber the SMS left,
+ *   - The group's SMS balance: when the members behind outnumber the SMS left,
  *     the ones owing the most get it and the rest are counted as skipped.
  *   - Each SMS is one part (160 plain characters): the name is shortened or left out
  *     before that is exceeded. In the member's own language (Swahili by default).
@@ -185,8 +185,8 @@ if (!function_exists('vk_rem_run')) {
      * @param array $opt dry_run (bool)  — work out who and what, send and record nothing
      *                   send (callable) — fn(phone, text, name): ['success','message','sms_id'];
      *                                     default sms_send()
-     *                   remaining (?int) — SMS left this month; default from the group's
-     *                                     limit (null = no limit, a single site)
+     *                   remaining (?int) — SMS left; default the group's SMS balance
+     *                                     (null = no limit, a single site)
      * @return array status ('off' | 'not_today' | 'blocked' | 'done' | 'dry_run'), ym,
      *               deadline, behind, sent, failed, skipped, reason, list (dry run)
      */
@@ -213,10 +213,10 @@ if (!function_exists('vk_rem_run')) {
         $members = vk_rem_candidates($pdo, $due['ym']);
         $out['behind'] = count($members);
 
-        // What the group may still send this month.
+        // What the group may still send: its SMS balance (one SMS a member).
         $remaining = $opt['remaining'] ?? null;
         if (!array_key_exists('remaining', $opt) && ($plat = vk_sms_platform()) !== null) {
-            $check = vk_sms_check($plat, (string) (vk_sms_account()['token'] ?? '') !== '', vk_sms_month_usage($pdo)['parts'], 0);
+            $check = vk_sms_check($plat, (string) (vk_sms_account()['token'] ?? '') !== '', vk_sms_balance($pdo, $plat)['left'], 0);
             if ($check['reason'] !== null && $check['remaining'] > 0) {
                 $out['status'] = 'blocked';
                 $out['reason'] = $check['reason'];

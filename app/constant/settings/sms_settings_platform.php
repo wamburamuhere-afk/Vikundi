@@ -2,20 +2,31 @@
 /**
  * SMS Settings for a group on the shared server (included by sms_settings.php when
  * vk_sms_platform() is set): SMS goes through BJP's NextSMS account, so there is no
- * gateway to configure. Shows the approved Sender ID, this month's use against the
- * limit and its cost, and lets the leaders request a Sender ID.
+ * gateway to configure. SMS are prepaid: this page is the group's SMS dashboard —
+ * what it bought, sent and has left, every purchase, and SMS sent month by month —
+ * with the approved Sender ID, the contribution reminders, and a Sender ID request.
  *
  * Expects $plat (vk_sms_platform()), $pdo, $is_sw.
  */
-$usage   = vk_sms_month_usage($pdo);
-$limit   = (int) $plat['monthly_limit'];
-$pct     = $limit > 0 ? min(100, (int) round($usage['parts'] * 100 / $limit)) : 100;
-$token   = (string) (vk_sms_account()['token'] ?? '') !== '';
-$ready   = vk_sms_check($plat, $token, $usage['parts'], 0, $is_sw);
-$t       = static fn(string $en, string $sw): string => $is_sw ? $sw : $en;
-$money   = static fn(float $n): string => 'TSh ' . number_format($n, 0);
-$barTone = $pct >= 100 ? 'bg-danger' : ($pct >= 80 ? 'bg-warning' : 'bg-success');
-$canAsk  = $plat['status'] !== 'requested';
+$bal       = vk_sms_balance($pdo, $plat);
+$purchases = vk_sms_purchases($pdo, 100);
+$spent     = array_sum(array_map(static fn($p) => (float) $p['amount'], $purchases));
+$trend     = vk_sms_monthly_sent($pdo, 12);
+$token     = (string) (vk_sms_account()['token'] ?? '') !== '';
+$ready     = vk_sms_check($plat, $token, $bal['left'], 0, $is_sw);
+$low       = vk_sms_low($bal['left'], $bal['bought']);
+$t         = static fn(string $en, string $sw): string => $is_sw ? $sw : $en;
+$money     = static fn(float $n): string => 'TSh ' . number_format($n, 0);
+$canAsk    = $plat['status'] !== 'requested';
+$months    = $is_sw ? [1 => 'Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ago', 'Sep', 'Okt', 'Nov', 'Des'] : [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+$trendLbl  = array_map(static fn($ym) => $months[(int) substr($ym, 5, 2)] . ' ' . substr($ym, 2, 2), array_keys($trend));
+$bought12  = array_fill_keys(array_keys($trend), 0);
+foreach ($purchases as $p) {
+    $ym = substr((string) $p['bought_on'], 0, 7);
+    if (isset($bought12[$ym])) {
+        $bought12[$ym] += (int) $p['sms'];
+    }
+}
 
 // Contribution reminders (includes/sms_reminders.php): switched on in Group Settings.
 require_once __DIR__ . '/../../../includes/sms_reminders.php';
@@ -26,47 +37,95 @@ $remLast = json_decode((string) ($gs['sms_reminder_last_run'] ?? ''), true);
 
 require_once __DIR__ . '/../../../header.php';
 ?>
-<div class="container py-4" style="max-width: 860px;">
-    <h2 class="mb-1"><i class="bi bi-phone-vibrate text-primary"></i> <?= $t('SMS Settings', 'Mipangilio ya SMS') ?></h2>
-    <p class="text-muted"><?= $t('SMS for your group is provided by BJP Technologies. Your messages show your group\'s own Sender ID.',
-                                 'SMS za kikundi chenu zinatolewa na BJP Technologies. Ujumbe wenu unaonyesha Sender ID ya kikundi chenu.') ?></p>
+<div class="container py-4" style="max-width: 960px;">
+    <h2 class="mb-1"><i class="bi bi-phone-vibrate text-primary"></i> <?= $t('SMS', 'SMS') ?></h2>
+    <p class="text-muted"><?= $t('SMS for your group is provided by BJP Technologies, prepaid. Your messages show your group\'s own Sender ID.',
+                                 'SMS za kikundi chenu zinatolewa na BJP Technologies, kwa kulipia kabla. Ujumbe wenu unaonyesha Sender ID ya kikundi chenu.') ?></p>
+
+    <?php if ($bal['bought'] > 0 && $bal['left'] === 0): ?>
+        <div class="alert alert-danger"><i class="bi bi-exclamation-octagon me-1"></i><strong><?= $t('No SMS left.', 'SMS zimeisha.') ?></strong>
+            <?= $t('Nothing can be sent, reminders included, until the group buys more from BJP Technologies.',
+                   'Hakuna kinachoweza kutumwa, pamoja na kumbukumbu, hadi kikundi kinunue SMS zaidi kutoka BJP Technologies.') ?></div>
+    <?php elseif ($bal['bought'] > 0 && $low): ?>
+        <div class="alert alert-warning"><i class="bi bi-exclamation-triangle me-1"></i><?= $t('Only', 'Zimebaki') ?> <strong><?= number_format($bal['left']) ?></strong>
+            <?= $t('SMS left. Buy more from BJP Technologies before they run out.', 'SMS tu. Nunueni zaidi kutoka BJP Technologies kabla hazijaisha.') ?></div>
+    <?php elseif ($bal['bought'] === 0): ?>
+        <div class="alert alert-info"><i class="bi bi-info-circle me-1"></i><?= $t('The group has no SMS yet. Buy a bundle from BJP Technologies (TSh', 'Kikundi bado hakina SMS. Nunueni kifurushi kutoka BJP Technologies (TSh') ?>
+            <?= number_format((float) $plat['price']) ?> <?= $t('per SMS).', 'kwa SMS).') ?></div>
+    <?php endif; ?>
 
     <div class="row g-3 mb-3">
-        <div class="col-md-6">
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm border-0 h-100"><div class="card-body">
+                <div class="text-muted small text-uppercase fw-semibold mb-1"><?= $t('Bought', 'Zilizonunuliwa') ?></div>
+                <div class="fs-3 fw-bold text-primary"><?= number_format($bal['bought']) ?></div>
+                <div class="small text-muted"><?= $money($spent) ?></div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm border-0 h-100"><div class="card-body">
+                <div class="text-muted small text-uppercase fw-semibold mb-1"><?= $t('Sent', 'Zilizotumwa') ?></div>
+                <div class="fs-3 fw-bold"><?= number_format($bal['sent']) ?></div>
+                <div class="small text-muted"><?= $money($bal['sent'] * (float) $plat['price']) ?></div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card shadow-sm border-0 h-100"><div class="card-body">
+                <div class="text-muted small text-uppercase fw-semibold mb-1"><?= $t('Left', 'Zilizobaki') ?></div>
+                <div class="fs-3 fw-bold <?= $bal['left'] === 0 ? 'text-danger' : ($low ? 'text-warning' : 'text-success') ?>"><?= number_format($bal['left']) ?></div>
+                <?php $pct = $bal['bought'] > 0 ? (int) round($bal['left'] * 100 / $bal['bought']) : 0; ?>
+                <div class="progress mt-1" style="height:6px"><div class="progress-bar <?= $bal['left'] === 0 ? 'bg-danger' : ($low ? 'bg-warning' : 'bg-success') ?>" style="width: <?= $pct ?>%"></div></div>
+            </div></div>
+        </div>
+        <div class="col-6 col-md-3">
             <div class="card shadow-sm border-0 h-100"><div class="card-body">
                 <div class="text-muted small text-uppercase fw-semibold mb-1"><?= $t('Sender ID', 'Sender ID') ?></div>
                 <?php if ($plat['sender_id'] !== ''): ?>
-                    <div class="fs-4 fw-bold"><?= safe_output($plat['sender_id']) ?></div>
-                    <?php if ($ready['ok'] || $usage['parts'] >= $limit): ?>
-                        <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i><?= $t('Approved', 'Imeidhinishwa') ?></span>
-                    <?php endif; ?>
+                    <div class="fs-5 fw-bold text-break"><?= safe_output($plat['sender_id']) ?></div>
+                    <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i><?= $t('Approved', 'Imeidhinishwa') ?></span>
                 <?php else: ?>
-                    <div class="fs-5 text-muted"><?= $t('None yet', 'Bado hakuna') ?></div>
-                <?php endif; ?>
-                <?php if (!$ready['ok'] && $usage['parts'] < $limit): ?>
-                    <div class="small text-danger mt-2"><i class="bi bi-exclamation-circle me-1"></i><?= safe_output($ready['reason']) ?></div>
+                    <div class="fs-6 text-muted"><?= $t('None yet', 'Bado hakuna') ?></div>
                 <?php endif; ?>
             </div></div>
         </div>
-        <div class="col-md-6">
-            <div class="card shadow-sm border-0 h-100"><div class="card-body">
-                <div class="text-muted small text-uppercase fw-semibold mb-1"><?= $t('This month', 'Mwezi huu') ?> (<?= date('M Y') ?>)</div>
-                <div class="fs-4 fw-bold"><?= number_format($usage['parts']) ?> <span class="fs-6 text-muted">/ <?= number_format($limit) ?> SMS</span></div>
-                <div class="progress my-2" style="height:8px"><div class="progress-bar <?= $barTone ?>" style="width: <?= $pct ?>%"></div></div>
-                <div class="small text-muted">
-                    <?= number_format($usage['messages']) ?> <?= $t('messages', 'jumbe') ?> ·
-                    <?= $t('cost', 'gharama') ?> <strong><?= $money($usage['cost']) ?></strong> ·
-                    <?= $money((float) $plat['price']) ?> <?= $t('per SMS', 'kwa SMS') ?>
-                </div>
-                <?php if ($usage['parts'] >= $limit): ?>
-                    <div class="small text-danger mt-1"><?= $t('The monthly limit is reached: sending is stopped until next month, or until BJP Technologies raises it.',
-                                                              'Kikomo cha mwezi kimefikiwa: utumaji umesimama hadi mwezi ujao, au hadi BJP Technologies iongeze kikomo.') ?></div>
-                <?php elseif ($pct >= 80): ?>
-                    <div class="small text-warning mt-1"><?= $t('Over 80% of this month\'s SMS are used.', 'Zaidi ya 80% ya SMS za mwezi huu zimetumika.') ?></div>
-                <?php endif; ?>
-                <div class="small text-muted mt-1"><?= $t('A long message counts as 2 or more SMS (160 characters each; 70 with emoji).',
-                                                          'Ujumbe mrefu unahesabiwa SMS 2 au zaidi (herufi 160 kila moja; 70 ukiwa na emoji).') ?></div>
-            </div></div>
+    </div>
+    <?php if (!$ready['ok']): ?>
+        <div class="small text-danger mb-3"><i class="bi bi-exclamation-circle me-1"></i><?= safe_output($ready['reason']) ?></div>
+    <?php endif; ?>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-header bg-white py-3"><h6 class="mb-0 fw-bold"><i class="bi bi-bar-chart me-2 text-primary"></i><?= $t('The last 12 months', 'Miezi 12 iliyopita') ?></h6></div>
+        <div class="card-body">
+            <div style="position: relative; height: 240px;"><canvas id="smsTrend" aria-label="<?= $t('SMS bought and sent per month', 'SMS zilizonunuliwa na kutumwa kwa mwezi') ?>"></canvas></div>
+            <div class="small text-muted mt-2"><?= $t('A long message counts as 2 or more SMS (160 characters each; 70 with emoji).',
+                                                      'Ujumbe mrefu unahesabiwa SMS 2 au zaidi (herufi 160 kila moja; 70 ukiwa na emoji).') ?></div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-header bg-white py-3"><h6 class="mb-0 fw-bold"><i class="bi bi-receipt me-2 text-primary"></i><?= $t('SMS purchases', 'Manunuzi ya SMS') ?></h6></div>
+        <div class="card-body p-0">
+            <?php if (!$purchases): ?>
+                <p class="text-muted small p-3 mb-0"><?= $t('No purchases yet.', 'Bado hakuna manunuzi.') ?></p>
+            <?php else: ?>
+            <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                <thead class="table-light"><tr>
+                    <th class="ps-3"><?= $t('Date', 'Tarehe') ?></th><th class="text-end">SMS</th><th class="text-end"><?= $t('Amount', 'Kiasi') ?></th>
+                    <th><?= $t('Reference', 'Kumbukumbu') ?></th><th class="pe-3"><?= $t('Note', 'Maelezo') ?></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ($purchases as $p): $rev = (int) $p['sms'] < 0; ?>
+                    <tr class="<?= $rev ? 'text-danger' : '' ?>">
+                        <td class="ps-3 text-nowrap"><?= date('j M Y', strtotime((string) $p['bought_on'])) ?></td>
+                        <td class="text-end fw-semibold"><?= ($rev ? '' : '+') . number_format((int) $p['sms']) ?></td>
+                        <td class="text-end text-nowrap"><?= $money((float) $p['amount']) ?></td>
+                        <td><?= safe_output((string) $p['reference']) ?></td>
+                        <td class="pe-3 small"><?= $rev ? '<span class="badge bg-danger-subtle text-danger me-1">' . $t('Correction', 'Marekebisho') . '</span>' : '' ?><?= safe_output((string) $p['note']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table></div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -88,7 +147,7 @@ require_once __DIR__ . '/../../../header.php';
                     <?php else: ?>
                         <strong><?= (int) $remLast['sent'] ?></strong> <?= $t('sent', 'zimetumwa') ?>
                         <?php if ((int) $remLast['failed'] > 0): ?> · <span class="text-danger"><?= (int) $remLast['failed'] ?> <?= $t('failed', 'zimeshindwa') ?></span><?php endif; ?>
-                        <?php if ((int) $remLast['skipped'] > 0): ?> · <span class="text-warning"><?= (int) $remLast['skipped'] ?> <?= $t('skipped (monthly limit reached)', 'zimerukwa (kikomo cha mwezi kimefikiwa)') ?></span><?php endif; ?>
+                        <?php if ((int) $remLast['skipped'] > 0): ?> · <span class="text-warning"><?= (int) $remLast['skipped'] ?> <?= $t('skipped (SMS ran out)', 'zimerukwa (SMS ziliisha)') ?></span><?php endif; ?>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -142,7 +201,25 @@ require_once __DIR__ . '/../../../header.php';
 
 <?php include("footer.php"); ?>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
+(function () {
+    const el = document.getElementById('smsTrend');
+    if (el && window.Chart) {
+        new Chart(el, {
+            type: 'bar',
+            data: {
+                labels: <?= json_encode($trendLbl) ?>,
+                datasets: [
+                    { label: <?= json_encode($t('Sent', 'Zilizotumwa')) ?>, data: <?= json_encode(array_values($trend)) ?>, backgroundColor: '#0d6efd', borderRadius: 4 },
+                    { label: <?= json_encode($t('Bought', 'Zilizonunuliwa')) ?>, data: <?= json_encode(array_values($bought12)) ?>, backgroundColor: '#20c997', borderRadius: 4 }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } },
+                       scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+        });
+    }
+})();
 (function () {
     const t = (en, sw) => <?= $is_sw ? 'true' : 'false' ?> ? sw : en;
     $('#senderForm').on('submit', function (e) {
@@ -155,7 +232,7 @@ require_once __DIR__ . '/../../../header.php';
     });
     $('#btnTest').on('click', function () {
         Swal.fire({ title: t('Send a test SMS', 'Tuma SMS ya jaribio'), input: 'tel', inputPlaceholder: '0712 345 678',
-                    inputLabel: t('It counts as 1 SMS of this month\'s limit.', 'Inahesabiwa SMS 1 ya kikomo cha mwezi huu.'),
+                    inputLabel: t('It uses 1 SMS from the balance.', 'Inatumia SMS 1 kutoka kwenye salio.'),
                     showCancelButton: true, confirmButtonText: t('Send', 'Tuma') }).then(r => {
             if (!r.isConfirmed) return;
             $.post('<?= getUrl('api/sms/test_connection') ?>', { test_phone: r.value || '' }, null, 'json')

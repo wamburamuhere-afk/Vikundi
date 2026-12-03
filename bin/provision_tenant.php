@@ -20,8 +20,12 @@
  *                                                         (which optional features the group has; see includes/features.php)
  *   php bin/provision_tenant.php --sms=ukuu --approve=UKUUMSAKUZI   (the Sender ID, exactly as NextSMS registered it)
  *   php bin/provision_tenant.php --sms=ukuu --reject="Name taken"   (answer the group's Sender ID request)
- *   php bin/provision_tenant.php --sms=ukuu --set=enabled:on,limit:1000,price:15
+ *   php bin/provision_tenant.php --sms=ukuu --set=enabled:on,price:15
  *                                                         (SMS through BJP's NextSMS account; see includes/sms_platform.php)
+ *   php bin/provision_tenant.php --sms=ukuu --buy=1000 [--date=2026-12-03] [--ref=MPESA123] [--note=...] [--by=jabir]
+ *                                                         (a prepaid SMS bundle: amount = SMS x the group's price)
+ *   php bin/provision_tenant.php --sms=ukuu --reverse=12 --note="Recorded twice" [--by=jabir]
+ *                                                         (cancel purchase 12 with a negative line; nothing is deleted)
  *   php bin/provision_tenant.php --clear-demo=pamoja     (a demo group signs up: remove the sample data,
  *                                                         keep the Chairperson; the group is then a real one)
  *   php bin/provision_tenant.php --list
@@ -277,14 +281,67 @@ if (isset($args['sms'])) {
         $sms['decided_at'] = $now;
         $sms['decision_note'] = $note;
         $detail = "Sender ID request '{$sms['requested_name']}' rejected: $note";
+    } elseif (isset($args['buy']) || isset($args['reverse'])) {
+        // A purchase or a reversal, and the group's new total, together or not at all.
+        $by = substr(trim((string) ($args['by'] ?? 'cli')), 0, 60);
+        $reg->beginTransaction();
+        try {
+            $lock = $reg->prepare('SELECT sms FROM tenants WHERE id = ? FOR UPDATE');
+            $lock->execute([$row['id']]);
+            $sms = vk_sms_parse($lock->fetchColumn());
+            $ins = $reg->prepare('INSERT INTO sms_purchases (tenant_id, sms, amount, price, reference, note, bought_on, reverses_id, created_by)
+                                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            if (isset($args['buy'])) {
+                $n = ctype_digit((string) $args['buy']) ? (int) $args['buy'] : -1;
+                $date = (string) ($args['date'] ?? date('Y-m-d'));
+                $ref = trim((string) ($args['ref'] ?? ''));
+                $note = trim((string) ($args['note'] ?? ''));
+                if ($why = vk_sms_purchase_problem($n, $date, $ref, $note)) {
+                    throw new InvalidArgumentException("--buy: $why");
+                }
+                $amount = round($n * $sms['price'], 2);
+                $ins->execute([$row['id'], $n, $amount, $sms['price'], $ref, $note, $date, null, $by]);
+                $sms = vk_sms_after_purchase($sms, $n, $now);
+                $detail = 'bought ' . number_format($n) . ' SMS (TSh ' . number_format($amount) . ($ref !== '' ? ", ref $ref" : '') . ') -> ' . number_format($sms['bought']) . ' bought in all';
+            } else {
+                $id = ctype_digit((string) $args['reverse']) ? (int) $args['reverse'] : 0;
+                $note = trim((string) ($args['note'] ?? ''));
+                if ($note === '' || mb_strlen($note) > 300 || preg_match('/[\x00-\x1F\x7F]/', $note)) {
+                    throw new InvalidArgumentException('--reverse: give the reason with --note (up to 300 characters).');
+                }
+                $p = $reg->prepare('SELECT * FROM sms_purchases WHERE id = ? AND tenant_id = ?');
+                $p->execute([$id, $row['id']]);
+                $p = $p->fetch(PDO::FETCH_ASSOC);
+                if (!$p || (int) $p['sms'] <= 0) {
+                    throw new InvalidArgumentException("--reverse: no purchase $id for this group.");
+                }
+                $done = $reg->prepare('SELECT COUNT(*) FROM sms_purchases WHERE reverses_id = ?');
+                $done->execute([$id]);
+                if ((int) $done->fetchColumn() > 0) {
+                    throw new InvalidArgumentException("--reverse: purchase $id is already reversed.");
+                }
+                $ins->execute([$row['id'], -(int) $p['sms'], -(float) $p['amount'], $p['price'], (string) $p['reference'], $note, date('Y-m-d'), $id, $by]);
+                $sms = vk_sms_after_purchase($sms, -(int) $p['sms'], $now);
+                $detail = "purchase $id reversed (" . number_format(-(int) $p['sms']) . " SMS): $note -> " . number_format($sms['bought']) . ' bought in all';
+            }
+            $reg->prepare('UPDATE tenants SET sms = ? WHERE id = ?')->execute([vk_sms_encode($sms), $row['id']]);
+            $reg->commit();
+        } catch (Throwable $e) {
+            $reg->rollBack();
+            fail($e instanceof InvalidArgumentException ? $e->getMessage()
+                : 'could not record it (has database/control/add_sms_purchases.sql been run?): ' . $e->getMessage());
+        }
+        out("{$row['subdomain']}: $detail");
+        server_audit($reg, 'SMS purchase', $row['subdomain'], 'done', $detail);
+        exit(0);
     } else {
         $want = vk_sms_spec_parse((string) ($args['set'] ?? ''));
         if (is_string($want)) {
-            fail("--set: $want (e.g. --set=" . vk_sms_spec(true, VK_SMS_DEFAULT_LIMIT, VK_SMS_DEFAULT_PRICE) . ')');
+            fail("--set: $want (e.g. --set=" . vk_sms_spec(true, VK_SMS_DEFAULT_PRICE) . ')');
         }
-        $before = vk_sms_spec($sms['enabled'], $sms['monthly_limit'], $sms['price']);
+        $before = vk_sms_spec($sms['enabled'], $sms['price']);
         $sms = array_merge($sms, $want);
-        $detail = "$before -> " . vk_sms_spec($sms['enabled'], $sms['monthly_limit'], $sms['price']);
+        $detail = "$before -> " . vk_sms_spec($sms['enabled'], $sms['price']);
     }
     $reg->prepare('UPDATE tenants SET sms = ? WHERE id = ?')->execute([vk_sms_encode($sms), $row['id']]);
     out("{$row['subdomain']}: $detail");

@@ -384,6 +384,29 @@ $display_month = $is_sw ? $sw_months[date('n')] : $en_months[date('n')];
             </div>
         </div>
 
+        <?php
+        // Prepaid SMS (shared server only): leaders see what is left, and a warning when low.
+        $dash_sms = null;
+        if ($is_viongozi) {
+            require_once ROOT_DIR . '/includes/sms_platform.php';
+            if (($dash_plat = vk_sms_platform()) !== null && $dash_plat['sender_id'] !== '') {
+                $dash_sms = vk_sms_balance($pdo, $dash_plat);
+            }
+        }
+        if ($dash_sms !== null):
+            $dash_sw = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
+            $dash_low = vk_sms_low($dash_sms['left'], $dash_sms['bought']); ?>
+        <a href="<?= getUrl('sms_settings') ?>" class="d-flex align-items-center gap-2 mb-4 px-3 py-2 rounded-3 text-decoration-none border <?= $dash_sms['left'] === 0 ? 'border-danger bg-danger-subtle text-danger' : ($dash_low ? 'border-warning bg-warning-subtle text-dark' : 'bg-white text-dark') ?>">
+            <i class="bi bi-phone-vibrate"></i>
+            <span><strong><?= number_format($dash_sms['left']) ?></strong> <?= $dash_sw ? 'SMS zimebaki' : 'SMS left' ?>
+                <span class="text-muted small">(<?= $dash_sw ? 'kati ya' : 'of' ?> <?= number_format($dash_sms['bought']) ?>)</span></span>
+            <?php if ($dash_low): ?><span class="small fw-semibold ms-1"><?= $dash_sms['left'] === 0
+                ? ($dash_sw ? 'Zimeisha: nunueni zaidi kutoka BJP Technologies.' : 'None left: buy more from BJP Technologies.')
+                : ($dash_sw ? 'Zinakaribia kuisha: nunueni zaidi.' : 'Running low: buy more.') ?></span><?php endif; ?>
+            <i class="bi bi-chevron-right ms-auto"></i>
+        </a>
+        <?php endif; ?>
+
         <!-- ── MAIN CONTENT (Audit Logs Replaces Pending List) ────────────────── -->
         <div class="row g-4">
             <?php 

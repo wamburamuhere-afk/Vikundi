@@ -33,12 +33,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect("/requests/$id");
         }
     } elseif ($action === 'sms') {
-        // SMS through BJP's NextSMS account: settings, or an answer to the group's Sender ID request.
+        // SMS through BJP's NextSMS account: settings, a purchase or its correction, or an
+        // answer to the group's Sender ID request.
         $op = (string) ($_POST['op'] ?? '');
         $params = match ($op) {
             'settings' => ['op' => 'settings', 'enabled' => !empty($_POST['sms_enabled']),
-                           'limit' => ctype_digit((string) ($_POST['sms_limit'] ?? '')) ? (int) $_POST['sms_limit'] : -1,
                            'price' => is_numeric($_POST['sms_price'] ?? '') ? round((float) $_POST['sms_price'], 2) : -1],
+            'buy'      => ['op' => 'buy', 'sms' => ctype_digit((string) ($_POST['sms_count'] ?? '')) ? (int) $_POST['sms_count'] : -1,
+                           'date' => trim((string) ($_POST['bought_on'] ?? '')), 'ref' => trim((string) ($_POST['reference'] ?? '')),
+                           'note' => trim((string) ($_POST['note'] ?? '')), 'by' => (string) $me['username']],
+            'reverse'  => ['op' => 'reverse', 'id' => ctype_digit((string) ($_POST['purchase_id'] ?? '')) ? (int) $_POST['purchase_id'] : 0,
+                           'note' => trim((string) ($_POST['note'] ?? '')), 'by' => (string) $me['username']],
             'approve'  => ['op' => 'approve', 'name' => strtoupper(trim((string) ($_POST['sender_id'] ?? '')))],
             'reject'   => ['op' => 'reject', 'note' => trim((string) ($_POST['note'] ?? ''))],
             default    => ['op' => ''],
@@ -68,8 +73,10 @@ $hasFeatureColumn = array_key_exists('features', $g);
 $hasSms = array_key_exists('sms', $g);
 $sms = vk_sms_parse($g['sms'] ?? null);
 $smsUsage = data_sms_usage((int) $g['id']);
+$smsPurchases = data_sms_purchases((int) $g['id']);
+$smsSent = (int) (data_sms_balances()[(int) $g['id']]['sent'] ?? 0);
 
-layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $requests, $history, $now, $base, $allowed, $pending, $actionError, $features, $hasFeatureColumn, $hasSms, $sms, $smsUsage) {
+layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $requests, $history, $now, $base, $allowed, $pending, $actionError, $features, $hasFeatureColumn, $hasSms, $sms, $smsUsage, $smsPurchases, $smsSent) {
     $url = 'https://' . $g['subdomain'] . '.' . $base;
     $guide = $url . '/guide';
     $bk = vk_admin_backup_state($backup[1] ?? null, $now);
@@ -181,21 +188,24 @@ layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $reques
     <div class="col-12">
       <div class="vk-card">
         <h2><i class="bi bi-chat-dots"></i>SMS</h2>
-        <p class="help">SMS goes through BJP's NextSMS account, with the group's own Sender ID. At the monthly limit sending stops, and the group sees why.</p>
+        <p class="help">SMS goes through BJP's NextSMS account, with the group's own Sender ID. SMS are prepaid: record each bundle the group pays for. When its balance runs out sending stops, and the group sees why.</p>
         <?php if (!$hasSms): ?>
           <p class="small text-danger mb-0">The registry has no SMS column yet. Run <code>database/control/add_sms.sql</code> as MySQL root.</p>
         <?php else:
           $smsOk = !$pending && in_array('sms', $allowed, true);
-          $thisMonth = $smsUsage[0] ?? null;
-          $used = ($thisMonth && $thisMonth['ym'] === date('Y-m')) ? (int) $thisMonth['parts'] : 0;
-          $pct = $sms['monthly_limit'] > 0 ? (int) round($used * 100 / $sms['monthly_limit']) : 0; ?>
+          $left = max(0, $sms['bought'] - $smsSent);
+          $low = vk_sms_low($left, $sms['bought']);
+          $reversed = array_column(array_filter($smsPurchases, static fn($p) => $p['reverses_id'] !== null), 'reverses_id');
+          $paid = array_sum(array_map(static fn($p) => (float) $p['amount'], $smsPurchases)); ?>
         <div class="vk-stats">
           <div class="vk-stat <?= $sms['sender_id'] !== '' ? 'green' : 'grey' ?>"><span class="ic"><i class="bi bi-person-badge"></i></span>
             <span><span class="num d-block fs-6"><?= $sms['sender_id'] !== '' ? e($sms['sender_id']) : 'None' ?></span><span class="lbl d-block">Sender ID<?= $sms['enabled'] ? '' : ' (SMS off)' ?></span></span></div>
-          <div class="vk-stat <?= $pct >= 100 ? 'red' : ($pct >= 80 ? 'amber' : '') ?>"><span class="ic"><i class="bi bi-send"></i></span>
-            <span><span class="num d-block fs-6"><?= number_format($used) ?> / <?= number_format($sms['monthly_limit']) ?></span><span class="lbl d-block">SMS this month (<?= $pct ?>%)</span></span></div>
-          <div class="vk-stat"><span class="ic"><i class="bi bi-cash-coin"></i></span>
-            <span><span class="num d-block fs-6">TSh <?= number_format((float) ($thisMonth && $thisMonth['ym'] === date('Y-m') ? $thisMonth['cost'] : 0)) ?></span><span class="lbl d-block">To charge this month</span></span></div>
+          <div class="vk-stat"><span class="ic"><i class="bi bi-bag-check"></i></span>
+            <span><span class="num d-block fs-6"><?= number_format($sms['bought']) ?></span><span class="lbl d-block">SMS bought (TSh <?= number_format($paid) ?>)</span></span></div>
+          <div class="vk-stat"><span class="ic"><i class="bi bi-send"></i></span>
+            <span><span class="num d-block fs-6"><?= number_format($smsSent) ?></span><span class="lbl d-block">SMS sent<?= $sms['count_from'] ? ' since ' . e(date('j M Y', strtotime($sms['count_from']))) : '' ?></span></span></div>
+          <div class="vk-stat <?= $left === 0 ? 'red' : ($low ? 'amber' : 'green') ?>"><span class="ic"><i class="bi bi-wallet2"></i></span>
+            <span><span class="num d-block fs-6"><?= number_format($left) ?></span><span class="lbl d-block">SMS left</span></span></div>
         </div>
 
         <?php if ($sms['status'] === 'requested'): ?>
@@ -227,8 +237,6 @@ layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $reques
                 <input class="form-check-input" type="checkbox" role="switch" id="sms_enabled" name="sms_enabled" value="1"<?= $sms['enabled'] ? ' checked' : '' ?>>
                 <span><strong>SMS on</strong><small>Off stops all sending for this group.</small></span></label>
               <div class="row g-2">
-                <div class="col-6"><label class="form-label small" for="sms_limit">Monthly limit (SMS)</label>
-                  <input class="form-control form-control-sm" id="sms_limit" name="sms_limit" type="number" min="0" max="1000000" value="<?= (int) $sms['monthly_limit'] ?>" required></div>
                 <div class="col-6"><label class="form-label small" for="sms_price">Price per SMS (TSh)</label>
                   <input class="form-control form-control-sm" id="sms_price" name="sms_price" type="number" min="0" max="10000" step="0.01" value="<?= e((string) $sms['price']) ?>" required></div>
               </div>
@@ -247,9 +255,51 @@ layout($g['name'], 'groups', static function () use ($g, $backup, $disk, $reques
         </div>
         <?php endif; ?>
 
+        <h3 class="h6 mt-4 mb-2">SMS purchases</h3>
+        <?php if ($smsOk): ?>
+        <form method="post" class="row g-2 align-items-end mb-3"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="buy">
+          <div class="col-6 col-md-3"><label class="form-label small" for="sms_count">SMS bought</label>
+            <input class="form-control form-control-sm" id="sms_count" name="sms_count" type="number" min="1" max="1000000" required></div>
+          <div class="col-6 col-md-2"><label class="form-label small" for="bought_on">Paid on</label>
+            <input class="form-control form-control-sm" id="bought_on" name="bought_on" type="date" max="<?= date('Y-m-d') ?>" value="<?= date('Y-m-d') ?>" required></div>
+          <div class="col-6 col-md-2"><label class="form-label small" for="reference">Payment reference</label>
+            <input class="form-control form-control-sm" id="reference" name="reference" maxlength="100" placeholder="M-Pesa receipt"></div>
+          <div class="col-8 col-md-2"><label class="form-label small" for="buy_note">Note</label>
+            <input class="form-control form-control-sm" id="buy_note" name="note" maxlength="300"></div>
+          <div class="col-4 col-md-1"><button class="btn btn-primary btn-sm w-100">Record</button></div>
+          <div class="col-12 form-text mt-0">The amount is worked out: SMS × TSh <?= e(rtrim(rtrim(number_format((float) $sms['price'], 2), '0'), '.')) ?>. The group can send them as soon as the request has run.</div>
+        </form>
+        <?php endif; ?>
+        <?php if (!$smsPurchases): ?>
+          <p class="small text-secondary">No purchases yet: the group can't send any SMS.</p>
+        <?php else: ?>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+          <thead><tr><th>#</th><th>Paid on</th><th class="text-end">SMS</th><th class="text-end">Amount</th><th>Reference</th><th>Note</th><th>By</th><th></th></tr></thead>
+          <tbody><?php foreach ($smsPurchases as $p): $neg = (int) $p['sms'] < 0; ?>
+            <tr class="<?= $neg || in_array($p['id'], $reversed) ? 'text-secondary' : '' ?>">
+              <td><?= (int) $p['id'] ?></td>
+              <td class="text-nowrap"><?= e(date('j M Y', strtotime($p['bought_on']))) ?></td>
+              <td class="text-end"><?= ($neg ? '' : '+') . number_format((int) $p['sms']) ?></td>
+              <td class="text-end text-nowrap">TSh <?= number_format((float) $p['amount']) ?></td>
+              <td><?= e($p['reference']) ?></td>
+              <td class="small"><?= $neg ? '<span class="vk-chip">reverses #' . (int) $p['reverses_id'] . '</span> ' : '' ?><?= e($p['note']) ?></td>
+              <td class="small"><?= e($p['created_by']) ?></td>
+              <td class="text-end"><?php if ($smsOk && !$neg && !in_array($p['id'], $reversed)): ?>
+                <details><summary class="small text-danger">Reverse</summary>
+                  <form method="post" class="d-flex gap-1 mt-1"><?= csrf_field() ?><input type="hidden" name="action" value="sms"><input type="hidden" name="op" value="reverse">
+                    <input type="hidden" name="purchase_id" value="<?= (int) $p['id'] ?>">
+                    <input class="form-control form-control-sm" name="note" placeholder="Why (the group sees it)" maxlength="300" required>
+                    <button class="btn btn-outline-danger btn-sm">Reverse</button></form></details>
+              <?php elseif (in_array($p['id'], $reversed)): ?><span class="small">reversed</span><?php endif; ?></td>
+            </tr>
+          <?php endforeach; ?></tbody>
+        </table></div>
+        <?php endif; ?>
+
         <?php if ($smsUsage): ?>
+        <h3 class="h6 mt-4 mb-2">Sent by month</h3>
         <div class="table-responsive mt-3"><table class="table table-sm mb-0">
-          <thead><tr><th>Month</th><th>Messages</th><th>SMS</th><th>Failed</th><th>To charge</th></tr></thead>
+          <thead><tr><th>Month</th><th>Messages</th><th>SMS</th><th>Failed</th><th>Worth</th></tr></thead>
           <tbody><?php foreach ($smsUsage as $u): ?>
             <tr><td><?= e(date('M Y', strtotime($u['ym'] . '-01'))) ?></td><td><?= number_format((int) $u['messages']) ?></td><td><?= number_format((int) $u['parts']) ?></td>
                 <td><?= number_format((int) $u['failed']) ?></td><td>TSh <?= number_format((float) $u['cost']) ?></td></tr>

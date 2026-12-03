@@ -9,11 +9,14 @@
  * For every active or suspended group it:
  *   1. carries a new Sender ID request (the group's own settings) to the registry,
  *      where the super-admin panel shows it;
- *   2. copies this month's and last month's SMS use into vikundi_control.sms_usage.
+ *   2. copies this month's and last month's SMS use into vikundi_control.sms_usage;
+ *   3. prepaid SMS: writes what it has sent since its count started into
+ *      vikundi_control.sms_balance (the panel's "SMS left"), and copies its purchases
+ *      from vikundi_control.sms_purchases into its own sms_purchases (its SMS page).
  * Then, for BJP's NextSMS account:
- *   3. collects new delivery reports and writes each into its group's sms_logs
+ *   4. collects new delivery reports and writes each into its group's sms_logs
  *      (the reference on every send names the group);
- *   4. checks the balance, and emails the alert address once a day while it is low.
+ *   5. checks the balance, and emails the alert address once a day while it is low.
  *
  * Groups get no rights on the registry: this worker reads their databases with their
  * own logins and writes the registry as the provisioner.
@@ -100,6 +103,11 @@ $months = [date('Y-m'), date('Y-m', strtotime('first day of last month'))];
 $usageUp = $reg->prepare('INSERT INTO sms_usage (tenant_id, ym, messages, parts, cost, failed) VALUES (?, ?, ?, ?, ?, ?)
                           ON DUPLICATE KEY UPDATE messages = VALUES(messages), parts = VALUES(parts), cost = VALUES(cost), failed = VALUES(failed)');
 $setSms = $reg->prepare('UPDATE tenants SET sms = ? WHERE id = ?');
+$balUp = $buys = null; // until database/control/add_sms_purchases.sql is run
+if ((int) $reg->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('sms_purchases', 'sms_balance')")->fetchColumn() === 2) {
+    $balUp = $reg->prepare('INSERT INTO sms_balance (tenant_id, sent) VALUES (?, ?) ON DUPLICATE KEY UPDATE sent = VALUES(sent)');
+    $buys  = $reg->prepare('SELECT id, sms, amount, price, reference, note, bought_on, reverses_id, created_at FROM sms_purchases WHERE tenant_id = ? AND id > ? ORDER BY id');
+}
 $dbs = [];
 foreach ($reg->query("SELECT * FROM tenants WHERE status IN ('active', 'suspended')")->fetchAll() as $row) {
     try {
@@ -130,6 +138,23 @@ foreach ($reg->query("SELECT * FROM tenants WHERE status IN ('active', 'suspende
             }
             $usageUp->execute([$row['id'], $ym, (int) $u['messages'], (int) $u['parts'], (float) $u['cost'], (int) $u['failed']]);
         }
+
+        // 3: prepaid SMS — sent since the count started, and the purchases it hasn't got yet.
+        if ($balUp !== null) {
+            $sms = vk_sms_parse($row['sms'] ?? null);
+            $balUp->execute([$row['id'], $sms['count_from'] === null ? 0 : vk_sms_sent_since($db, $sms['count_from'])]);
+            vk_sms_ensure_purchases_table($db);
+            $buys->execute([$row['id'], (int) $db->query('SELECT COALESCE(MAX(id), 0) FROM sms_purchases')->fetchColumn()]);
+            $copy = $db->prepare('INSERT IGNORE INTO sms_purchases (id, sms, amount, price, reference, note, bought_on, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $n = 0;
+            foreach ($buys->fetchAll() as $p) {
+                $copy->execute([$p['id'], $p['sms'], $p['amount'], $p['price'], $p['reference'], $p['note'], $p['bought_on'], $p['reverses_id'], $p['created_at']]);
+                $n++;
+            }
+            if ($n) {
+                out("{$row['subdomain']}: $n SMS purchase" . ($n === 1 ? '' : 's') . ' copied');
+            }
+        }
     } catch (Throwable $e) {
         out("{$row['subdomain']}: " . $e->getMessage());
     }
@@ -140,7 +165,7 @@ if ($token === '') {
     exit(0);
 }
 
-// ── 3: delivery reports (NextSMS hands each one out once) ──────────────────
+// ── 4: delivery reports (NextSMS hands each one out once) ──────────────────
 $done = 0;
 for ($i = 0; $i < 10; $i++) {
     [$results, $err] = vk_nextsms_reports($token, 200);
@@ -169,7 +194,7 @@ if ($done) {
     out("delivery reports: $done");
 }
 
-// ── 4: balance, and the low-balance email ───────────────────────────────────
+// ── 5: balance, and the low-balance email ───────────────────────────────────
 [$balance, $display, $err] = vk_nextsms_balance($token);
 $reg->prepare('INSERT INTO sms_account (id, balance, display, checked_at, error) VALUES (1, ?, ?, NOW(), ?)
                ON DUPLICATE KEY UPDATE balance = COALESCE(VALUES(balance), balance), display = COALESCE(VALUES(display), display),

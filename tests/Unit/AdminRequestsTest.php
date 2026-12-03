@@ -146,7 +146,7 @@ class AdminRequestsTest extends TestCase
     {
         $src = (string) file_get_contents(dirname(__DIR__, 2) . '/bin/provision_tenant.php');
         $this->assertStringContainsString("if (getenv('VIKUNDI_REQUEST_ID')) {", $src);
-        $this->assertSame(9, substr_count($src, 'server_audit($reg,'), 'cert, status changes, features, SMS, clear-demo failed and done, add-host, create failed, create done');
+        $this->assertSame(10, substr_count($src, 'server_audit($reg,'), 'cert, status changes, features, SMS settings, SMS purchase, clear-demo failed and done, add-host, create failed, create done');
     }
 
     public function testTheNewScriptsRefuseToRunOverHttp(): void
