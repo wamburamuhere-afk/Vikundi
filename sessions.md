@@ -4,6 +4,33 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-03 — Loans as a per-group feature (off for UKUU)
+
+**Branch:** `feat/loans-feature-switch`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU doesn't lend. Their boss asked for the loan parts to be removed from their site.
+
+**What changed:**
+- **`loans` joins Shares and Dividends** in `vk_feature_catalog()`. The panel's Features card shows it automatically. The provisioner's `--set` now needs `loans:on|off` as well. A group saved before this keeps loans on.
+- **Blocked in two places**, because there are about 60 loan routes, many left over from the BMS base:
+  - **the router:** `handleRoute()` answers 404 for any route `vk_route_feature()` names `loans` ("loan(s)" as a word: `my_loans`, `loans/details`, `actions/loan_action`, `api/get_loans.php`…), as JSON for api/ajax/actions;
+  - **direct files:** Apache runs `api/`, `ajax/` and `actions/` files without the router, so `includes/tenant_config.php` (the shared server's prepend) checks the running script with `vk_script_feature()`.
+- **Hidden when off:**
+  - the Finance › Loans and My Loans menu entries, and the two loan reports (the Reports heading names only what the group has);
+  - the Loan Types card in Group Settings and its script;
+  - the loan card and the guarantee banner on My Home;
+  - the guide's loans chapter, the Loan Types step, the loan reports, the guarantor question and the loan wording in roles, menus and rules.
+- **Nothing is deleted.** Switching it on brings everything back.
+
+**Server step:** none. Set it from the panel: UKUU → Features → untick Loans → Save.
+
+**Checked:**
+- `handleRoute()` was run as a group with loans off: `my_loans` and `loans/details` gave the 404 page, `api/loan_preview` gave JSON 404. With loans on, nothing was blocked. `manage_contributions` was never blocked.
+- **Tests:** 6 new (`GroupFeaturesTest`, `GroupGuideTest`), and the existing feature tests were updated for the third switch. Suite: 2,888 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-12-03 — A member's second phone (and a working Edit Member form)
 
 **Branch:** `feat/member-second-phone`
