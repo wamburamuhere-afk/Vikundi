@@ -34,6 +34,10 @@ $fb_rules     = fb_load_settings($pdo);
 $buckets      = fb_member_balances($pdo, $customer_id, $fb_rules);
 // Guarantee requests waiting on this member's answer. Zero (not an error) on a
 // database that has not run the loans migration.
+// Nothing at all when the group doesn't have the Loans feature (includes/features.php).
+$guarantee_waiting = 0;
+$loan_summary = ['loans' => 0, 'owed' => 0.0, 'next_due' => null, 'next_amount' => 0.0];
+if (vk_feature('loans')) {
 try {
     $gw = $pdo->prepare("SELECT COUNT(*) FROM vicoba_loan_guarantors g JOIN vicoba_loans l ON l.loan_id = g.loan_id
                           WHERE g.guarantor_customer_id = ? AND g.status = 'pending' AND l.status = 'pending_guarantors'");
@@ -47,6 +51,7 @@ try {
     $loan_summary = vl_member_loan_summary($pdo, $customer_id);
 } catch (Throwable $e) {
     $loan_summary = ['loans' => 0, 'owed' => 0.0, 'next_due' => null, 'next_amount' => 0.0];
+}
 }
 try {
     require_once __DIR__ . '/../../../includes/dividends.php';

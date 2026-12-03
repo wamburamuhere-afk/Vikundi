@@ -35,7 +35,7 @@ if ($signedIn) {
         'late'         => late_settings($gs),
         'loan_types'   => [],
     ];
-    try {
+    if (vk_feature('loans')) try {
         $figures['loan_types'] = $pdo->query('SELECT * FROM vicoba_loan_types WHERE is_active = 1 ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
         // A database without loan types yet: the guide still shows.
@@ -48,6 +48,7 @@ $sections = vk_guide_sections([
     'demo'      => is_array($tenant) && (int) ($tenant['is_demo'] ?? 0) === 1,
     'shares'    => vk_feature('shares'),
     'dividends' => vk_feature('dividends'),
+    'loans'     => vk_feature('loans'),
     'figures'   => $figures,
 ], $sw);
 $parts = vk_guide_parts($sw);

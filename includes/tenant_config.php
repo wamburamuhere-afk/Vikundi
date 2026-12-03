@@ -130,6 +130,14 @@ if (vk_tenant_current() === null) {
             session_save_path(rtrim(vk_storage_dir('sessions', 0700), '/'));
             ini_set('session.gc_probability', '1');
             ini_set('session.gc_divisor', '1000');
+
+            // A file of a feature this group doesn't have (loans), run directly by
+            // Apache without the router (api/, ajax/, actions/): 404 as if it didn't exist.
+            require_once __DIR__ . '/features.php';
+            $feature = vk_script_feature(dirname(__DIR__), (string) ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+            if ($feature !== null && !vk_feature($feature)) {
+                vk_require_feature($feature, true);
+            }
         }
     })();
 }

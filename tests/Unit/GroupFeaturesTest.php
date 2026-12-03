@@ -43,7 +43,7 @@ final class GroupFeaturesTest extends TestCase
 
     public function testNothingStoredMeansEveryFeatureIsOn(): void
     {
-        $all = ['shares' => true, 'dividends' => true];
+        $all = ['shares' => true, 'dividends' => true, 'loans' => true];
         $this->assertSame($all, vk_features_parse(null));
         $this->assertSame($all, vk_features_parse(''));
         $this->assertSame($all, vk_features_parse('not json'));
@@ -52,32 +52,33 @@ final class GroupFeaturesTest extends TestCase
 
     public function testOnlyAnExplicitFalseSwitchesAFeatureOff(): void
     {
-        $this->assertSame(['shares' => false, 'dividends' => true], vk_features_parse('{"shares":false}'));
-        $this->assertSame(['shares' => true, 'dividends' => true], vk_features_parse('{"shares":0,"dividends":"off"}'));
-        $this->assertArrayNotHasKey('loans', vk_features_parse('{"loans":false}'), 'unknown keys are dropped');
+        $this->assertSame(['shares' => false, 'dividends' => true, 'loans' => true], vk_features_parse('{"shares":false}'));
+        $this->assertSame(['shares' => true, 'dividends' => true, 'loans' => true], vk_features_parse('{"shares":0,"dividends":"off"}'));
+        $this->assertArrayNotHasKey('savings', vk_features_parse('{"savings":false}'), 'unknown keys are dropped');
     }
 
     public function testEncodeListsEveryKnownFeature(): void
     {
-        $this->assertSame('{"shares":false,"dividends":true}', vk_features_encode(['shares' => false, 'junk' => false]));
-        $this->assertSame(['shares' => false, 'dividends' => false], vk_features_parse(vk_features_encode(['shares' => false, 'dividends' => false])));
+        $this->assertSame('{"shares":false,"dividends":true,"loans":true}', vk_features_encode(['shares' => false, 'junk' => false]));
+        $this->assertSame(['shares' => false, 'dividends' => false, 'loans' => false], vk_features_parse(vk_features_encode(['shares' => false, 'dividends' => false, 'loans' => false])));
     }
 
     public function testTheCommandLineSpecRoundTrips(): void
     {
-        $this->assertSame(['shares' => false, 'dividends' => true], vk_features_from_spec('shares:off,dividends:on'));
-        $this->assertSame(['dividends' => false, 'shares' => true], vk_features_from_spec(' dividends:off , shares:on '));
-        $this->assertSame('shares:off,dividends:on', vk_features_to_spec(['shares' => false, 'dividends' => true]));
-        $this->assertSame('shares:on,dividends:on', vk_features_to_spec([]));
+        $this->assertSame(['shares' => false, 'dividends' => true, 'loans' => false], vk_features_from_spec('shares:off,dividends:on,loans:off'));
+        $this->assertSame(['dividends' => false, 'loans' => true, 'shares' => true], vk_features_from_spec(' dividends:off , loans:on, shares:on '));
+        $this->assertSame('shares:off,dividends:on,loans:off', vk_features_to_spec(['shares' => false, 'dividends' => true, 'loans' => false]));
+        $this->assertSame('shares:on,dividends:on,loans:on', vk_features_to_spec([]));
     }
 
     public function testABadSpecIsRefusedWithAReason(): void
     {
         $this->assertIsString(vk_features_from_spec(''));
         $this->assertIsString(vk_features_from_spec('shares:off'), 'every feature must be given');
-        $this->assertIsString(vk_features_from_spec('shares:off,dividends:maybe'));
-        $this->assertIsString(vk_features_from_spec('shares:off,loans:off,dividends:on'));
-        $this->assertIsString(vk_features_from_spec('shares:off,shares:on,dividends:on'));
+        $this->assertIsString(vk_features_from_spec('shares:off,dividends:on'), 'loans missing');
+        $this->assertIsString(vk_features_from_spec('shares:off,dividends:maybe,loans:on'));
+        $this->assertIsString(vk_features_from_spec('shares:off,savings:off,dividends:on,loans:on'));
+        $this->assertIsString(vk_features_from_spec('shares:off,shares:on,dividends:on,loans:on'));
     }
 
     // ── the current group ─────────────────────────────────────────────────────
@@ -119,16 +120,16 @@ final class GroupFeaturesTest extends TestCase
 
     public function testAFeaturesRequestIsCheckedAndBecomesOneCommand(): void
     {
-        $ok = ['features' => ['shares' => false, 'dividends' => false]];
+        $ok = ['features' => ['shares' => false, 'dividends' => false, 'loans' => false]];
         $this->assertSame([], vk_req_validate('features', 'ukuu', $ok));
-        $this->assertSame([], vk_req_validate('features', 'ukuu', ['features' => ['dividends' => true, 'shares' => false]]));
+        $this->assertSame([], vk_req_validate('features', 'ukuu', ['features' => ['dividends' => true, 'loans' => true, 'shares' => false]]));
         $this->assertNotSame([], vk_req_validate('features', 'UKUU!', $ok));
         $this->assertNotSame([], vk_req_validate('features', 'ukuu', []));
         $this->assertNotSame([], vk_req_validate('features', 'ukuu', ['features' => ['shares' => false]]));
-        $this->assertNotSame([], vk_req_validate('features', 'ukuu', ['features' => ['shares' => 'off', 'dividends' => true]]));
-        $this->assertNotSame([], vk_req_validate('features', 'ukuu', ['features' => ['shares' => false, 'dividends' => true, 'loans' => false]]));
+        $this->assertNotSame([], vk_req_validate('features', 'ukuu', ['features' => ['shares' => 'off', 'dividends' => true, 'loans' => true]]));
+        $this->assertNotSame([], vk_req_validate('features', 'ukuu', ['features' => ['shares' => false, 'dividends' => true, 'loans' => false, 'savings' => false]]));
 
-        $this->assertSame(['--features=ukuu', '--set=shares:off,dividends:off'], vk_req_command_args('features', 'ukuu', $ok));
+        $this->assertSame(['--features=ukuu', '--set=shares:off,dividends:off,loans:off'], vk_req_command_args('features', 'ukuu', $ok));
         $this->assertSame('set features', vk_req_audit_action('features'));
     }
 
@@ -212,5 +213,65 @@ final class GroupFeaturesTest extends TestCase
     {
         $this->assertStringContainsString("require_once ROOT_DIR . '/includes/features.php';", $this->src('roots.php'));
         $this->assertStringContainsString("require_once __DIR__ . '/includes/features.php';", $this->src('header.php'));
+    }
+    // ── loans ─────────────────────────────────────────────────────────────────
+
+    public function testEveryLoanRouteAndOnlyThoseBelongToLoans(): void
+    {
+        // UKUU doesn't lend: "remove the loans" (2026-12-03).
+        foreach (['loans', 'loans/details', 'my_loans', 'reports/loans', 'reports/loan_repayments', 'actions/loan_action',
+                  'actions/save_loan_type', 'api/loan_preview', 'api/get_loans.php', 'ajax/apply_loan', 'api/disburse_loan'] as $r) {
+            $this->assertSame('loans', vk_route_feature($r), $r);
+        }
+        foreach (['dashboard', 'manage_contributions', 'api/process_edit_customer', 'reports/social_fund', 'my_fines',
+                  'dividends', 'reports/shares', 'member_statement', 'actions/save_group_settings'] as $r) {
+            $this->assertNull(vk_route_feature($r), $r);
+        }
+    }
+
+    public function testAnApiFileRunDirectlyIsFoundByItsPath(): void
+    {
+        // Apache runs api/, ajax/ and actions/ files without the router.
+        $this->assertSame('loans', vk_script_feature('/srv/vikundi/app', '/srv/vikundi/app/actions/loan_action.php'));
+        $this->assertSame('loans', vk_script_feature('/srv/vikundi/app/', '/srv/vikundi/app/ajax/get_loans_for_collateral.php'));
+        $this->assertNull(vk_script_feature('/srv/vikundi/app', '/srv/vikundi/app/index.php'));
+        $this->assertNull(vk_script_feature('/srv/vikundi/app', '/elsewhere/loans.php'));
+        $this->assertNull(vk_script_feature('/srv/vikundi/app', ''));
+    }
+
+    public function testLoansAreBlockedAtTheRouterAndForDirectFiles(): void
+    {
+        $roots = $this->src('roots.php');
+        $this->assertStringContainsString('if (($feature = vk_route_feature($clean_uri)) !== null && !vk_feature($feature)) {', $roots);
+        $this->assertLessThan(strpos($roots, '// 1. Map lookup'), strpos($roots, 'vk_route_feature($clean_uri)'), 'before any route runs');
+
+        $prepend = $this->src('includes/tenant_config.php');
+        $this->assertStringContainsString("vk_script_feature(dirname(__DIR__), (string) (\$_SERVER['SCRIPT_FILENAME'] ?? ''))", $prepend);
+        $this->assertStringContainsString('vk_require_feature($feature, true);', $prepend);
+    }
+
+    public function testASwitchedOffLoansFeatureIsOffAndTheOthersStay(): void
+    {
+        $this->asGroup('{"shares":true,"dividends":true,"loans":false}');
+        $this->assertFalse(vk_feature('loans'));
+        $this->assertTrue(vk_feature('shares'));
+        $this->asGroup('{"shares":false,"dividends":false}');
+        $this->assertTrue(vk_feature('loans'), 'a group saved before the switch existed keeps its loans');
+    }
+
+    public function testTheLoanMenusCardsAndSettingsHideWhenLoansAreOff(): void
+    {
+        $h = $this->src('header.php');
+        $this->assertStringContainsString("<?php if (vk_feature('loans') && (canView('approve_loan') || canView('disburse_loan'))): ?>", $h);
+        $this->assertSame(3, substr_count($h, "vk_feature('loans')") - 1, 'Loans, My Loans and the loan reports (plus the reports heading)');
+
+        $home = $this->src('app/bms/customer/my_home.php');
+        $this->assertStringContainsString("if (vk_feature('loans')) {", $home);
+
+        $settings = $this->src('app/bms/customer/group_settings.php');
+        $this->assertSame(2, substr_count($settings, "<?php if (vk_feature('loans'))"), 'the Loan Types card and its script');
+
+        $guide = $this->src('guide.php');
+        $this->assertStringContainsString("'loans'     => vk_feature('loans'),", $guide);
     }
 }

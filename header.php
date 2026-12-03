@@ -592,7 +592,7 @@ try {
                                 <li><a class="dropdown-item" href="<?= getUrl('expenses') ?>"><i class="bi bi-cart-dash-fill text-danger me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Matumizi' : 'Expenses' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('petty_cash') ?>"><i class="bi bi-receipt text-info me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Miamala ya Vocha' : 'Petty Cash Voucher' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('budget') ?>"><i class="bi bi-calculator text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Bajeti' : 'Budget' ?></a></li>
-                                <?php if (canView('approve_loan') || canView('disburse_loan')): ?>
+                                <?php if (vk_feature('loans') && (canView('approve_loan') || canView('disburse_loan'))): ?>
                                 <li><a class="dropdown-item" href="<?= getUrl('loans') ?>"><i class="bi bi-bank text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Mikopo' : 'Loans' ?></a></li>
                                 <?php endif; ?>
                                 <?php if (vk_feature('dividends') && canView('dividends')): ?>
@@ -611,7 +611,9 @@ try {
                                 <li><a class="dropdown-item" href="<?= getUrl('member_transactions') ?>"><i class="bi bi-arrow-left-right text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Miamala Yangu' : 'My Transactions' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('my_mkoba_reconciliation') ?>"><i class="bi bi-clipboard-check text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Ulinganishaji wa M-Koba Wangu' : 'My M-Koba Reconciliation' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('my_fines') ?>"><i class="bi bi-person-badge text-warning me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Faini Zangu' : 'My Fines' ?></a></li>
+                                <?php if (vk_feature('loans')): ?>
                                 <li><a class="dropdown-item" href="<?= getUrl('my_loans') ?>"><i class="bi bi-bank text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Mikopo Yangu' : 'My Loans' ?></a></li>
+                                <?php endif; ?>
                                 <?php endif; ?>
                             </ul>
                         </li>
@@ -682,9 +684,18 @@ try {
                             </a>
                             <ul class="dropdown-menu shadow border-0 mt-0" aria-labelledby="reportsDropdown">
                                 <?php if (canView('approve_loan') || canView('disburse_loan') || canView('dividends')): $vk_rsw = ($_SESSION['preferred_language'] ?? 'en') === 'sw'; ?>
-                                <li><h6 class="dropdown-header"><?= vk_feature('shares') ? ($vk_rsw ? 'Mikopo, Hisa na Mfuko wa Jamii' : 'Loans, Shares & Social Fund') : ($vk_rsw ? 'Mikopo na Mfuko wa Jamii' : 'Loans & Social Fund') ?></h6></li>
+                                <?php
+                                    // "Loans, Shares & Social Fund", naming only what this group has.
+                                    $vk_rparts = array_merge(vk_feature('loans') ? [$vk_rsw ? 'Mikopo' : 'Loans'] : [], vk_feature('shares') ? [$vk_rsw ? 'Hisa' : 'Shares'] : []);
+                                    $vk_rparts[] = $vk_rsw ? 'Mfuko wa Jamii' : 'Social Fund';
+                                    $vk_rlast = array_pop($vk_rparts);
+                                    $vk_rhead = $vk_rparts ? implode(', ', $vk_rparts) . ($vk_rsw ? ' na ' : ' & ') . $vk_rlast : $vk_rlast;
+                                ?>
+                                <li><h6 class="dropdown-header"><?= htmlspecialchars($vk_rhead) ?></h6></li>
+                                <?php if (vk_feature('loans')): ?>
                                 <li><a class="dropdown-item" href="<?= getUrl('reports/loans') ?>"><i class="bi bi-bank me-2 text-primary"></i> <?= $vk_rsw ? 'Mikopo Yote' : 'Loan Portfolio' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('reports/loan_repayments') ?>"><i class="bi bi-cash-coin me-2 text-success"></i> <?= $vk_rsw ? 'Mapato na Marejesho ya Mikopo' : 'Loan Income & Repayments' ?></a></li>
+                                <?php endif; ?>
                                 <?php if (vk_feature('shares')): ?>
                                 <li><a class="dropdown-item" href="<?= getUrl('reports/shares') ?>"><i class="bi bi-pie-chart me-2 text-primary"></i> <?= $vk_rsw ? 'Daftari la Hisa' : 'Shares Register' ?></a></li>
                                 <?php endif; ?>

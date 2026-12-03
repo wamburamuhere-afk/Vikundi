@@ -1355,6 +1355,11 @@ if (!function_exists('handleRoute')) {
             $clean_uri = 'dashboard'; // or whatever default
         }
 
+        // 0. A route of a feature this group does not have answers 404 (includes/features.php).
+        if (($feature = vk_route_feature($clean_uri)) !== null && !vk_feature($feature)) {
+            vk_require_feature($feature, (bool) preg_match('~^(api|ajax|actions)/~', $clean_uri));
+        }
+
         // 1. Map lookup
         if (isset($routes[$clean_uri])) {
             $file = $routes[$clean_uri];

@@ -358,6 +358,7 @@ $late = late_settings($settings_raw);
 </div>
 </form>
 
+<?php if (vk_feature('loans')): // the group has the Loans feature (includes/features.php) ?>
 <!-- AINA ZA MIKOPO — outside the settings form: each type saves on its own -->
 <div class="row g-4 mb-5">
     <div class="col-12">
@@ -499,6 +500,7 @@ $late = late_settings($settings_raw);
     </div>
 </div>
 
+<?php endif; ?>
 <script>
 function previewFile(input) {
     if (input.files && input.files[0]) {
@@ -607,6 +609,7 @@ $('#settingsForm').on('submit', function(e) {
         }
     });
 });
+<?php if (vk_feature('loans')): ?>
 // ── Loan types ───────────────────────────────────────────────────────────────
 (function () {
     const modalEl = document.getElementById('loanTypeModal');
@@ -663,6 +666,7 @@ $('#settingsForm').on('submit', function(e) {
         $.ajax({ url: url, type: 'POST', data: { action: 'toggle', id: $(this).data('id') }, dataType: 'json' }).done(done).fail(failed);
     });
 })();
+<?php endif; ?>
 </script>
 
 <?php require_once 'footer.php'; ?>

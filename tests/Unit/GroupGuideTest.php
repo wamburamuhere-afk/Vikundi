@@ -170,4 +170,19 @@ final class GroupGuideTest extends TestCase
         $this->assertStringContainsString("\$guide = 'https://' . \$g['subdomain'] . '.' . \$base . '/guide';", $panel);
         $this->assertStringContainsString('?lang=sw', $panel);
     }
+    public function testAGroupWithoutLoansGetsNoLoanSteps(): void
+    {
+        $with = $this->text(vk_guide_sections($this->ctx(), false));
+        $this->assertStringContainsString('Loan Portfolio', $with);
+        $this->assertContains('loans', $this->ids(vk_guide_sections($this->ctx(), false)));
+
+        foreach ([false, true] as $sw) {
+            $sections = vk_guide_sections($this->ctx(['loans' => false]), $sw);
+            $this->assertNotContains('loans', $this->ids($sections));
+            $text = $this->text($sections);
+            foreach (['Loan Types', 'Loan Portfolio', 'Awaiting guarantors', 'apply for a loan', 'loans,', 'mikopo,', 'kuomba mkopo'] as $word) {
+                $this->assertStringNotContainsString($word, $text, ($sw ? 'sw' : 'en') . ": $word");
+            }
+        }
+    }
 }
