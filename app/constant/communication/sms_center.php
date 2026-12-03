@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../../roots.php';
 requireViewPermission('message_center');
 
 require_once __DIR__ . '/../../../includes/sms_helper.php';
+require_once __DIR__ . '/../../../includes/sms_audiences.php'; // vk_aud_names(): who a message can go to
 
 $is_sw   = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
 $user_id = (int)$_SESSION['user_id'];
@@ -112,12 +113,22 @@ $API = getUrl('api/sms_center');
             <form id="composeSmsForm">
                 <div class="modal-body">
                     <div class="mb-3">
+                        <label class="form-label d-block"><?= $is_sw ? 'Tuma kwa *' : 'Send to *' ?></label>
+                        <div class="d-flex flex-wrap gap-2" role="radiogroup">
+                            <?php foreach (vk_aud_names() as $aud => [$en, $sw]): ?>
+                            <input type="radio" class="btn-check" name="audience" id="aud_<?= $aud ?>" value="<?= $aud ?>" autocomplete="off"<?= $aud === 'pick' ? ' checked' : '' ?>>
+                            <label class="btn btn-outline-primary btn-sm" for="aud_<?= $aud ?>"><?= htmlspecialchars($is_sw ? $sw : $en) ?></label>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="mb-3" id="pickBox">
                         <label for="recipients" class="form-label"><?= $is_sw ? 'Wapokeaji *' : 'Recipients *' ?></label>
                         <select class="form-select" id="recipients" name="recipients_select[]" multiple></select>
                         <div class="form-text small">
                             <?= $is_sw ? 'Tafuta mwanachama au andika namba mpya kisha bonyeza Enter.' : 'Search a member or type a new number and press Enter.' ?>
                         </div>
                     </div>
+                    <div class="alert alert-light border small py-2 d-none" id="audienceInfo"></div>
                     <div class="mb-3">
                         <div class="d-flex justify-content-between align-items-center mb-1">
                             <label for="message" class="form-label mb-0"><?= $is_sw ? 'Ujumbe *' : 'Message *' ?></label>
@@ -130,7 +141,7 @@ $API = getUrl('api/sms_center');
                         </div>
                         <textarea class="form-control" id="message" name="message" rows="4" required></textarea>
                         <div class="form-text small d-flex justify-content-between">
-                            <span><?= $is_sw ? 'Tumia {{member_name}} kwa jina la mwanachama.' : 'Use {{member_name}} for the member name.' ?></span>
+                            <span><?= $is_sw ? 'Ujumbe huo huo unaenda kwa kila mpokeaji.' : 'Every recipient gets the same message.' ?></span>
                             <span><span id="charCount">0</span> · <span id="segCount">0</span> SMS</span>
                         </div>
                     </div>
@@ -186,6 +197,11 @@ $API = getUrl('api/sms_center');
 (function () {
     const isSw       = <?= $is_sw ? 'true' : 'false' ?>;
     const API        = '<?= $API ?>';
+    // Sending costs money: every POST to the SMS API carries the page's CSRF token.
+    const CSRF = $('meta[name="csrf-token"]').attr('content') || '';
+    $(document).ajaxSend((e, xhr, o) => {
+        if (o.type === 'POST' && String(o.url || '').indexOf(API) === 0) xhr.setRequestHeader('X-CSRF-Token', CSRF);
+    });
     const CAN_CREATE = <?= $can_create ? 'true' : 'false' ?>;
     const CAN_DELETE = <?= $can_delete ? 'true' : 'false' ?>;
     const t = (en, sw) => isSw ? sw : en;
@@ -325,25 +341,67 @@ $API = getUrl('api/sms_center');
     $('#message').on('input', updateCount);
     $('#composeSmsModal').on('shown.bs.modal', function () { initRecipientSelect(); updateCount(); $('#message').trigger('focus'); });
 
-    $('#composeSmsForm').on('submit', function (e) {
-        e.preventDefault();
-        const recips = ($('#recipients').val() || []).join(',');
-        const message = $('#message').val().trim();
-        if (!recips)  { Swal.fire({ icon:'warning', title:t('Recipients required','Wapokeaji wanahitajika') }); return; }
-        if (!message) { Swal.fire({ icon:'warning', title:t('Message required','Ujumbe unahitajika') }); return; }
+    // ── who it goes to ───────────────────────────────────────────────────────
+    const audience = () => $('input[name="audience"]:checked').val() || 'pick';
+    const audienceLabel = () => $('label[for="aud_' + audience() + '"]').text().trim();
+    let audienceData = null, audienceTimer = null;
+    function refreshAudience() {
+        const aud = audience();
+        $('#pickBox').toggleClass('d-none', aud !== 'pick');
+        if (aud === 'pick') { audienceData = null; $('#audienceInfo').addClass('d-none'); return; }
+        $('#audienceInfo').removeClass('d-none').text(t('Counting...', 'Inahesabu...'));
+        $.getJSON(API, { action: 'audience', audience: aud, message: $('#message').val() }).done(res => {
+            if (!res.success) { $('#audienceInfo').text(res.message || ''); return; }
+            audienceData = res;
+            let txt = res.count.toLocaleString() + ' ' + t('members', 'wanachama') + ' · ' + res.sms.toLocaleString() + ' SMS';
+            if (res.cost !== null) txt += ' · TSh ' + res.cost.toLocaleString();
+            if (res.left !== null) txt += ' · ' + res.left.toLocaleString() + ' ' + t('SMS left', 'SMS zimebaki');
+            const short = res.left !== null && res.sms > res.left;
+            $('#audienceInfo').toggleClass('alert-danger', short).toggleClass('alert-light', !short)
+                .text(txt + (short ? ' — ' + t('not enough SMS: buy more first.', 'SMS hazitoshi: nunueni zaidi kwanza.') : ''));
+        }).fail(() => $('#audienceInfo').text(t('Could not count the members.', 'Imeshindwa kuhesabu wanachama.')));
+    }
+    $('input[name="audience"]').on('change', refreshAudience);
+    $('#message').on('input', function () {
+        if (audience() === 'pick') return;
+        clearTimeout(audienceTimer);
+        audienceTimer = setTimeout(refreshAudience, 600); // the SMS count follows the message length
+    });
+
+    function send(data) {
         const $btn = $('#sendBtn').prop('disabled', true);
         Swal.fire({ title:t('Sending...','Inatuma...'), allowOutsideClick:false, didOpen:() => Swal.showLoading() });
-        $.post(API + '?action=send', { recipients: recips, message }, null, 'json')
+        $.post(API + '?action=send', data, null, 'json')
             .done(res => {
                 if (res.success) {
                     bootstrap.Modal.getInstance(document.getElementById('composeSmsModal')).hide();
-                    $('#composeSmsForm')[0].reset(); $('#recipients').val(null).trigger('change'); updateCount();
+                    $('#composeSmsForm')[0].reset(); $('#recipients').val(null).trigger('change'); updateCount(); refreshAudience();
                     loadData();
                     Swal.fire({ icon:'success', title:t('Sent!','Imetumwa!'), text:res.message, timer:2200, showConfirmButton:false });
                 } else { Swal.fire({ icon:'error', title:t('Error','Hitilafu'), text:res.message }); }
             })
-            .fail(() => Swal.fire({ icon:'error', title:t('Error','Hitilafu'), text:t('Failed to send SMS.','Imeshindwa kutuma SMS.') }))
+            .fail(x => Swal.fire({ icon:'error', title:t('Error','Hitilafu'), text:(x.responseJSON && x.responseJSON.message) || t('Failed to send SMS.','Imeshindwa kutuma SMS.') }))
             .always(() => $btn.prop('disabled', false));
+    }
+
+    $('#composeSmsForm').on('submit', function (e) {
+        e.preventDefault();
+        const aud = audience();
+        const message = $('#message').val().trim();
+        if (!message) { Swal.fire({ icon:'warning', title:t('Message required','Ujumbe unahitajika') }); return; }
+        if (aud === 'pick') {
+            const recips = ($('#recipients').val() || []).join(',');
+            if (!recips) { Swal.fire({ icon:'warning', title:t('Recipients required','Wapokeaji wanahitajika') }); return; }
+            send({ audience: 'pick', recipients: recips, message });
+            return;
+        }
+        // To a whole group of members: say how many and what it costs first.
+        const d = audienceData;
+        const what = d ? d.count.toLocaleString() + ' ' + t('members', 'wanachama') + ', ' + d.sms.toLocaleString() + ' SMS'
+                         + (d.cost !== null ? ' (TSh ' + d.cost.toLocaleString() + ')' : '') : audienceLabel();
+        Swal.fire({ icon:'question', title:t('Send to ' + audienceLabel() + '?', 'Tuma kwa ' + audienceLabel() + '?'),
+                    text: what, showCancelButton:true, confirmButtonText:t('Send','Tuma'), cancelButtonText:t('Cancel','Ghairi') })
+            .then(r => { if (r.isConfirmed) send({ audience: aud, message }); });
     });
     <?php endif; ?>
 

@@ -4,6 +4,30 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-03 — SMS to all members, members who owe, or leaders
+
+**Branch:** `feat/sms-audiences`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss: the SMS Center only let leaders pick members one by one.
+
+**What changed:**
+- **Compose SMS → "Send to"** has four choices: Members I choose (as before), All active members, Members who owe contributions, and Leaders (`includes/sms_audiences.php`).
+  - An active member has an active member record and login, and isn't deceased.
+  - "Owing" uses the same arrears as the member's statement, as of today.
+  - Leaders are found with `vk_role_is_leadership()`.
+  - Each member's main phone is used (the second phone if there is no main one). One phone gets one SMS.
+- **Before sending to a group of members** the box shows "X members · Y SMS · TSh Z · N SMS left", red when the balance can't cover it, and asks for confirmation. The whole list goes through one balance check (`sms_send_bulk`), so it's sent in full or not at all.
+- **`{{member_name}}`:** the compose box promised it, but nothing ever filled it in, so members would have got the placeholder text. The hint is gone, and a message with `{{…}}` is now refused with a clear reason.
+- **Security:** `api/sms_center.php` had no CSRF check, though it sends paid SMS. It now requires the token, and the page sends it on every POST (send, resend, delete).
+
+**Checked:**
+- On scratch: 25 active, 18 owing, 3 leaders, and `pick` never touches the database.
+- The `audience` action was called for real. A send without the token was refused.
+- **Tests:** `SmsAudiencesTest` (6). Suite: 2,899 tests pass, 15 skipped.
+
+---
+
 ## Session — 2026-12-03 — Prepaid SMS bundles replace the monthly limit
 
 **Branch:** `feat/sms-bundles`
