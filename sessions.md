@@ -4,6 +4,27 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-05 — Second phone numbers and duplicate members from the command line
+
+**Branch:** `feat/member-phones`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's leaders answered the data sheet: some members changed numbers and pay M-Koba from either, so both numbers must stay ("Weka namba zote 2"). Three members were entered twice under one name. Before the first M-Koba upload these must be fixed, or the payments from the second number land on nobody (or on the duplicate).
+
+**Added:**
+- `includes/member_phones.php`: `mp_phone()`, `mp_same_person()` and `mp_plan()`, which decides each row without touching the database. A row with any problem changes nothing:
+  - an unknown member, or a name that doesn't match the row;
+  - a number that isn't a mobile, or that belongs to another active member;
+  - a member that already has a real second phone (a `mobile` that only repeats the main number counts as none);
+  - a duplicate that isn't the same person, or that already has contributions.
+- `bin/member_phones.php apply|undo --tenant --file [--source] [--commit]`: dry run by default. The second phone goes in `mobile`, guarded so it only changes while `mobile` still holds what the plan saw. A duplicate (`merge_ref`) is set Dormant, record and login, with `late_rule_dormant = 0` so the late rules never wake it. It writes an undo file before changing anything; `undo` restores from it. One audit line.
+
+**Verified on the scratch DB** (backed up and restored): dry run, apply, undo, apply again. A number already used by another member was refused, and the merged duplicate was Dormant on both rows.
+
+**Tests:** `MemberPhonesTest` (10). Full suite 2,909 passing, 15 skipped.
+
+---
+
 ## Session — 2026-12-03 — SMS to all members, members who owe, or leaders
 
 **Branch:** `feat/sms-audiences`
