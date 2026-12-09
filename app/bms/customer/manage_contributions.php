@@ -81,6 +81,7 @@ $monthly_val  = floatval($settings_raw['monthly_contribution'] ?? 0);
 $entrance_val = floatval($settings_raw['entrance_fee'] ?? 0);
 // With a rate history each month has its own target (UKUU: 5,000, then 10,000).
 require_once __DIR__ . '/../../../includes/contribution_rates.php';
+require_once __DIR__ . '/../../../includes/contribution_bulk.php'; // batch size for the batch buttons
 $monthly_rule = cr_monthly_rule($settings_raw);
 
 $columns = [];
@@ -256,10 +257,31 @@ $statement_members = $pdo->query("
         </div>
     </div>
     <div class="card-body p-0">
+        <?php if ($can_review || $can_approve): ?>
+        <!-- Batch review / approve: tick rows (or "all matching the search"), then one click per step. -->
+        <div id="bulkBar" class="d-flex flex-wrap align-items-center gap-2 px-3 pt-3">
+            <div class="form-check mb-0 me-2">
+                <input class="form-check-input" type="checkbox" id="bulkAll">
+                <label class="form-check-label fw-bold small" for="bulkAll"><?= $isSw ? 'Chagua zote (zinazolingana na utafutaji)' : 'Select all (matching the search)' ?></label>
+            </div>
+            <span class="small text-muted me-auto" id="bulkCount"><?= $isSw ? 'Hakuna zilizochaguliwa' : 'None selected' ?></span>
+            <?php if ($can_review): ?>
+            <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="bulkReview" disabled>
+                <i class="bi bi-clipboard-check me-1"></i><?= $isSw ? 'Pitia zilizochaguliwa' : 'Review selected' ?> (<span>0</span>)
+            </button>
+            <?php endif; ?>
+            <?php if ($can_approve): ?>
+            <button type="button" class="btn btn-success btn-sm fw-bold" id="bulkApprove" disabled>
+                <i class="bi bi-check2-all me-1"></i><?= $isSw ? 'Idhinisha zilizochaguliwa' : 'Approve selected' ?> (<span>0</span>)
+            </button>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
         <div class="table-responsive p-3 d-none d-md-block d-print-block">
             <table class="table hover align-middle mb-0 w-100" id="pendingTable">
                 <thead class="small bg-light">
                     <tr>
+                        <th class="ps-3" style="width:32px;"></th>
                         <th class="ps-4">S/No</th>
                         <th>Submitted At</th>
                         <th>Member (Phone)</th>
@@ -271,7 +293,8 @@ $statement_members = $pdo->query("
                 </thead>
                 <tbody>
                     <?php $psno = 1; foreach ($pending_list as $p): ?>
-                    <tr>
+                    <tr data-id="<?= (int) $p['contribution_id'] ?>" data-status="<?= htmlspecialchars($p['status'] ?? 'pending') ?>" data-amount="<?= (float) $p['amount'] ?>">
+                        <td class="ps-3"><?php if ($can_review || $can_approve): ?><input class="form-check-input bulk-pick" type="checkbox" aria-label="Select"><?php endif; ?></td>
                         <td class="ps-4 fw-bold"><?= $psno++ ?></td>
                         <td class="small">
                             <div class="fw-bold"><?= date('d/m/Y', strtotime($p['created_at'])) ?></div>
@@ -531,6 +554,8 @@ $(document).ready(function() {
         "info": false,
         "responsive": true,
         "pageLength": 5,
+        "order": [],
+        "columnDefs": [{ orderable: false, targets: 0 }], // the tick-box column
         "dom": 'rtp', // Only table and pagination
         "language": {
             "search": "_INPUT_",
@@ -593,6 +618,93 @@ function exportStatementMkoba() {
     if (qs === null) return;
     window.open('<?= getUrl("api/export_contributions_statement_mkoba") ?>?' + qs, '_blank');
 }
+
+// ── Batch review / approve ───────────────────────────────────────────────────
+// The selection is kept by id, so it survives paging and searching. "Select all"
+// takes every row matching the current search, on every page. Each button acts
+// only on the selected rows at its step (Pending for review, Reviewed for
+// approval); the server checks the step again and skips anything else.
+(function () {
+    const $bar = $('#bulkBar');
+    if (!$bar.length) return;
+    const isSw = (<?= json_encode($_SESSION['preferred_language'] ?? 'en') ?> === 'sw');
+    const API = <?= json_encode(getUrl('api/bulk_contribution_workflow')) ?>;
+    const CHUNK = <?= (int) cb_max_batch() ?>;
+    const picked = new Set();
+    const table = () => $('#pendingTable').DataTable();
+    const fmt = n => Math.round(n).toLocaleString('en-US');
+
+    function rowsAt(status) {
+        const out = [];
+        table().rows().every(function () {
+            const tr = this.node(), id = +tr.dataset.id;
+            if (picked.has(id) && tr.dataset.status === status) out.push({ id, amount: +tr.dataset.amount });
+        });
+        return out;
+    }
+    function refresh() {
+        const rev = rowsAt('pending').length, app = rowsAt('reviewed').length;
+        $('#bulkCount').text(picked.size
+            ? (isSw ? `Zimechaguliwa ${picked.size}` : `${picked.size} selected`)
+            : (isSw ? 'Hakuna zilizochaguliwa' : 'None selected'));
+        $('#bulkReview').prop('disabled', !rev).find('span').text(rev);
+        $('#bulkApprove').prop('disabled', !app).find('span').text(app);
+        table().rows().every(function () {
+            $(this.node()).find('.bulk-pick').prop('checked', picked.has(+this.node().dataset.id));
+        });
+    }
+    $(document).on('change', '#pendingTable .bulk-pick', function () {
+        const id = +$(this).closest('tr')[0].dataset.id;
+        this.checked ? picked.add(id) : picked.delete(id);
+        refresh();
+    });
+    $('#bulkAll').on('change', function () {
+        const on = this.checked;
+        table().rows({ search: 'applied' }).every(function () {
+            const id = +this.node().dataset.id;
+            on ? picked.add(id) : picked.delete(id);
+        });
+        refresh();
+    });
+    $('#pendingTable').on('draw.dt', refresh);
+
+    async function run(action, rows) {
+        const total = rows.reduce((a, r) => a + r.amount, 0);
+        const verb = action === 'review'
+            ? (isSw ? 'Pitia' : 'Review') : (isSw ? 'Idhinisha' : 'Approve');
+        const ok = await Swal.fire({
+            title: isSw ? `${verb} malipo ${fmt(rows.length)}?` : `${verb} ${fmt(rows.length)} payments?`,
+            html: (isSw ? 'Jumla: <b>TSh ' : 'Total: <b>TSh ') + fmt(total) + '</b>',
+            icon: 'question', showCancelButton: true,
+            confirmButtonText: isSw ? `Ndio, ${verb}` : `Yes, ${verb.toLowerCase()}`
+        });
+        if (!ok.isConfirmed) return;
+
+        let done = 0, skipped = 0, failed = '';
+        const token = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+        Swal.fire({ title: isSw ? 'Inaendelea...' : 'Working...', html: `0 / ${fmt(rows.length)}`,
+                    allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        for (let i = 0; i < rows.length && !failed; i += CHUNK) {
+            const body = new URLSearchParams({ action });
+            rows.slice(i, i + CHUNK).forEach(r => body.append('ids[]', r.id));
+            try {
+                const res = await fetch(API, { method: 'POST', body, credentials: 'same-origin',
+                                              headers: { 'X-CSRF-Token': token } });
+                const r = await res.json();
+                if (!r.success) { failed = r.message || 'Error'; break; }
+                done += r.done;
+                skipped += Object.values(r.skipped || {}).reduce((a, b) => a + b, 0);
+            } catch (e) { failed = isSw ? 'Hitilafu ya mtandao' : 'Network error'; }
+            Swal.update({ html: `${fmt(Math.min(i + CHUNK, rows.length))} / ${fmt(rows.length)}` });
+        }
+        const summary = (isSw ? `Zimekamilika: ${fmt(done)}` : `Done: ${fmt(done)}`)
+            + (skipped ? (isSw ? `, zimerukwa: ${fmt(skipped)}` : `, skipped: ${fmt(skipped)}`) : '');
+        Swal.fire({ icon: failed ? 'warning' : 'success', title: failed ? failed : (isSw ? 'Imekamilika' : 'Done'),
+                    text: summary }).then(() => location.reload());
+    }
+    $('#bulkReview').on('click', () => run('review', rowsAt('pending')));
+    $('#bulkApprove').on('click', () => run('approve', rowsAt('reviewed')));
+})();
 
 function _wfPost(url, id, loadingMsg) {
     Swal.fire({ title: loadingMsg, didOpen: () => Swal.showLoading() });
