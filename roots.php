@@ -322,6 +322,7 @@ $routes = [
     'api/review_contribution.php'=> API_DIR . '/review_contribution.php',
     'api/approve_contribution'   => API_DIR . '/approve_contribution.php',
     'api/approve_contribution.php'=> API_DIR . '/approve_contribution.php',
+    'api/bulk_contribution_workflow' => API_DIR . '/bulk_contribution_workflow.php',
     'group_settings' => CUSTOMERS_DIR . '/group_settings.php',
     'dormant_members' => CUSTOMERS_DIR . '/dormant_members.php',
     'actions/add_member' => ROOT_DIR . '/actions/add_member.php',
