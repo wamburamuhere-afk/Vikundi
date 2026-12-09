@@ -551,16 +551,23 @@ $(document).ready(function() {
     $('#pendingTable').DataTable({
         "paging": true,
         "ordering": true,
-        "info": false,
+        "info": true,
         "responsive": true,
-        "pageLength": 5,
+        // 25 a page by default; the leader can pick 10 / 25 / 50 / 100 / All (UKUU, 2026-12).
+        "pageLength": 25,
+        "lengthMenu": [[10, 25, 50, 100, -1], [10, 25, 50, 100, isSw ? 'Zote' : 'All']],
         "order": [],
         "columnDefs": [{ orderable: false, targets: 0 }], // the tick-box column
-        "dom": 'rtp', // Only table and pagination
+        "dom": 'lrtip', // rows picker (moved into the header below) + table + info + pagination
         "language": {
             "search": "_INPUT_",
             "searchPlaceholder": isSw ? "Tafuta inayosubiri..." : "Search pending...",
             "url": 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/' + (isSw ? 'sw.json' : 'en-GB.json')
+        },
+        "initComplete": function () {
+            // Put the "Show N" picker in the blue card header, next to the search box.
+            $('#pendingTable_wrapper .dataTables_length').appendTo('#pending-length-container')
+                .find('select').addClass('form-select form-select-sm d-inline-block w-auto mx-1');
         }
     });
 
@@ -934,8 +941,13 @@ th { font-size: 0.7rem !important; }
     /* Buttons na Inputs ziwe rafiki kwa simu */
     h2 { font-size: 1.4rem !important; }
     .card-body { padding: 10px !important; }
+    #pending-length-container { display: none !important; }
     #pending-search-container { display: none !important; } /* Hide compact search on mobile to save space */
 }
+
+/* Pending Approvals "Show N" picker, sitting in the blue header */
+#pending-length-container .dataTables_length label { color: #fff; font-size: 0.8rem; margin: 0; white-space: nowrap; }
+#pending-length-container .dataTables_length select { min-width: 70px; }
 
 /* Web View Specific Overrides */
 @media (min-width: 769px) {

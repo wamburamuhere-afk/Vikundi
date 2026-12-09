@@ -4,6 +4,23 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-09 — Pending Approvals shows 25 rows, with a rows picker
+
+**Branch:** `feat/pending-page-size`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** the Pending Approvals table on the Contributions page showed only 5 rows a page, too few after UKUU's full upload.
+
+**What changed (`app/bms/customer/manage_contributions.php`):**
+- 25 rows a page by default (was 5).
+- A "Show 10 / 25 / 50 / 100 / All" picker ("Zote" in Swahili), moved into the blue card header next to the search box. It is hidden on phones, which show the cards list.
+- The "Showing x to y of z" line is shown under the table.
+- Batch selection is unchanged: "Select all (matching the search)" still picks every matching row across all pages.
+
+**Tests:** `ContributionBulkTest::testPendingApprovalsShowsMoreThanFiveRowsAndLetsTheLeaderPick`. Unit suite green (2893 tests).
+
+---
+
 ## Session — 2026-12-09 — Review and approve contributions in batches
 
 **Branch:** `feat/bulk-contribution-approval`
