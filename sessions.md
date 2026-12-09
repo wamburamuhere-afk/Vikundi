@@ -4,6 +4,36 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-09 — Review and approve contributions in batches
+
+**Branch:** `feat/bulk-contribution-approval`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** after UKUU's full M-Koba statement upload, thousands of payments sat in Pending Approvals, and each needed two clicks (Mark Reviewed, then Approve). UKUU's boss asked to approve all at once. Dutch chose to keep both steps (option A): the clicking is batched, the workflow isn't.
+
+**Added:**
+- `includes/contribution_bulk.php`:
+  - `cb_actions()`: review = pending → reviewed, approve = reviewed → approved. There is no step from pending straight to approved.
+  - `cb_parse_ids()`: at most 200 per request.
+  - `cb_partition()`: which locked rows move; the rest are counted as skipped, by status or "not found".
+- `api/bulk_contribution_workflow.php` (route registered in `roots.php`):
+  - CSRF and the same permissions as one at a time (`canReview` / `canApprove`).
+  - Rows are locked `FOR UPDATE`, and each update is guarded by its old status.
+  - Every payment gets its own reviewer/approver, time and `workflow_signatures` row.
+  - One audit line per request with the count and total. All or nothing per request.
+- `manage_contributions.php`, Pending Approvals:
+  - a tick box per row, and "Select all (matching the search)", which takes every filtered row on every page;
+  - "Review selected (N)" and "Approve selected (N)", each acting only on the selected rows at its step;
+  - a confirmation with the count and the total TSh;
+  - sent in chunks of 200 with a progress counter;
+  - members don't see the bar.
+
+**Verified locally** (the three tables backed up and restored): 524 pending payments (TSh 7,968,000) were reviewed, then approved, in two batches of 3 chunks. Each row had its reviewer, approver and signature records, and there were 6 audit lines. A request without the token was refused; a plain member got no bar, and the endpoint refused them.
+
+**Tests:** `ContributionBulkTest` (5). Full suite 2,914 passing, 15 skipped.
+
+---
+
 ## Session — 2026-12-05 — Second phone numbers and duplicate members from the command line
 
 **Branch:** `feat/member-phones`
