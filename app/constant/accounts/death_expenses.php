@@ -14,6 +14,7 @@ includeHeader();
 // Unlike manage_contributions.php, nothing here branches for a member's own
 // view, so the gate is leadership outright, not merely `view`.
 require_once __DIR__ . '/../../../core/permissions.php';
+require_once __DIR__ . '/../../../includes/condolence_date.php'; // Rambirambi date range
 requireEditPermission('death_expenses');
 
 $lang = $_SESSION['preferred_language'] ?? 'sw';
@@ -139,8 +140,8 @@ $subtitle = $is_sw ? 'Rekodi rambirambi kwa mwanachama aliyefiwa' : 'Record assi
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small text-muted"><?= $is_sw ? 'Tarehe' : 'Date' ?></label>
-                            <input type="date" class="form-control bg-light" name="expense_date" value="<?= date('Y-m-d') ?>" readonly>
-                            <small class="text-muted"><?= $is_sw ? 'Inarekodiwa kiotomatiki' : 'Recorded automatically' ?></small>
+                            <input type="date" class="form-control" name="expense_date" value="<?= vk_condolence_today() ?>" min="<?= vk_condolence_min_date() ?>" max="<?= vk_condolence_today() ?>" required>
+                            <small class="text-muted"><?= $is_sw ? 'Siku rambirambi ilipotolewa' : 'The day it was paid' ?></small>
                         </div>
 
                         <!-- Description -->
