@@ -88,4 +88,16 @@ final class ContributionBulkTest extends TestCase
         $this->assertStringContainsString('Total: <b>TSh ', $page, 'the confirmation shows the amount');
         $this->assertStringContainsString('<?php if ($can_review || $can_approve): ?>', $page, 'members never see the batch bar');
     }
+
+    public function testPendingApprovalsShowsMoreThanFiveRowsAndLetsTheLeaderPick(): void
+    {
+        // UKUU (2026-12): the table showed only 5 rows a page, too few after a full upload.
+        $page = self::src('app/bms/customer/manage_contributions.php');
+        $init = substr($page, strpos($page, "$('#pendingTable').DataTable({"), 2000);
+        $this->assertStringContainsString('"pageLength": 25,', $init);
+        $this->assertStringContainsString('"lengthMenu": [[10, 25, 50, 100, -1], [10, 25, 50, 100, isSw ? \'Zote\' : \'All\']]', $init);
+        $this->assertStringContainsString('"dom": \'lrtip\'', $init, 'the rows picker and the "Showing x of y" line are shown');
+        $this->assertStringContainsString("appendTo('#pending-length-container')", $init);
+        $this->assertStringNotContainsString('"pageLength": 5,', $page);
+    }
 }
