@@ -18,6 +18,7 @@
 
 require_once __DIR__ . '/../../includes/api_bootstrap.php';
 require_once __DIR__ . '/../../includes/api_death_expenses.php';
+require_once __DIR__ . '/../../includes/condolence_date.php';
 
 vk_api_cors();
 vk_api_require_method(['POST']);
@@ -55,14 +56,12 @@ $deceasedRelationship = trim((string) ($body['deceased_relationship'] ?? '')) ?:
 $amount      = vk_api_death_amount($body['amount'] ?? null);
 $description = trim((string) ($body['description'] ?? ''));
 
-$date = trim((string) ($body['expense_date'] ?? ''));
-if ($date === '') {
-    $date = date('Y-m-d');
-} else {
-    $d = DateTime::createFromFormat('Y-m-d', $date);
-    if (!$d || $d->format('Y-m-d') !== $date) {
-        vk_api_error(422, 'invalid_date', 'expense_date must be in YYYY-MM-DD format.');
-    }
+// Same range as the web form: 1 Jan 2025 up to today; empty means today.
+[$date, $dateError] = vk_condolence_date_check($body['expense_date'] ?? '');
+if ($dateError === 'invalid') {
+    vk_api_error(422, 'invalid_date', 'expense_date must be in YYYY-MM-DD format.');
+} elseif ($dateError !== null) {
+    vk_api_error(422, 'invalid_date', 'expense_date must be between ' . vk_condolence_min_date() . ' and today.');
 }
 
 $c = $pdo->prepare("SELECT phone FROM customers WHERE customer_id = ? AND (status IS NULL OR status <> 'deleted')");

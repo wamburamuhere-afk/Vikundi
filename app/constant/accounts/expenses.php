@@ -47,6 +47,7 @@ $is_sw = ($lang === 'sw');
 
 // Upload limits for the client-side attachment guard.
 require_once __DIR__ . '/../../../includes/upload_guard.php';
+require_once __DIR__ . '/../../../includes/condolence_date.php'; // Rambirambi date range
 $post_max_bytes   = vk_ini_bytes(ini_get('post_max_size') ?: '8M');
 $upload_max_bytes = vk_ini_bytes(ini_get('upload_max_filesize') ?: '2M');
 $post_max_mb   = max(1, (int) floor($post_max_bytes / 1048576));
@@ -256,7 +257,7 @@ $subtitle = $is_sw ? 'Rekodi na dhibiti misaada kwa wanachama waliofiwa' : 'Reco
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold small text-muted"><?= $is_sw ? 'Tarehe' : 'Date' ?></label>
-                            <input type="date" class="form-control" name="expense_date" value="<?= date('Y-m-d') ?>" readonly>
+                            <input type="date" class="form-control" name="expense_date" value="<?= vk_condolence_today() ?>" min="<?= vk_condolence_min_date() ?>" max="<?= vk_condolence_today() ?>" required>
                         </div>
                         <div class="col-12 mt-3 mb-2">
                              <label class="form-label fw-bold small text-muted d-flex justify-content-between align-items-center">
