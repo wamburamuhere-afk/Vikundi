@@ -4,6 +4,23 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-09 — Rambirambi date can be picked (1 Jan 2025 to today)
+
+**Branch:** `fix/condolence-date`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss could not record condolence payments on the day they were paid: both Rambirambi forms had the date box `readonly`, fixed to today (there since the initial commit).
+
+**What changed:**
+- `includes/condolence_date.php` (new): `vk_condolence_min_date()` (2025-01-01, the group's start), `vk_condolence_today()` (Tanzania time, whatever the server zone), `vk_condolence_date_check()`, `vk_condolence_date_message()` (sw/en).
+- `app/constant/accounts/expenses.php` (Rambirambi tab) and `app/constant/accounts/death_expenses.php`: the date box is unlocked, starts at today, `min` 2025-01-01, `max` today.
+- `actions/process_death_expense.php`: the date is checked before saving; missing → today, invalid / before 2025 / future → a clear message, nothing saved.
+- `api/v1/condolences_create.php`: the same range (422 `invalid_date`).
+
+**Tests:** `tests/Unit/CondolenceDateTest.php` (7 tests). Unit suite green (2900 tests).
+
+---
+
 ## Session — 2026-12-09 — Pending Approvals shows 25 rows, with a rows picker
 
 **Branch:** `feat/pending-page-size`

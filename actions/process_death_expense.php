@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/require_auth.php'; // audit B3: must be log
 require_once __DIR__ . '/../includes/require_csrf.php'; // audit H6: valid CSRF token required
 require_once __DIR__ . '/../core/permissions.php';
 require_once __DIR__ . '/../includes/upload_guard.php';
+require_once __DIR__ . '/../includes/condolence_date.php';
 global $pdo;
 
 header('Content-Type: application/json');
@@ -27,11 +28,15 @@ $member_id = $_POST['member_id'] ?? 0;
 $deceased_info = $_POST['deceased_info'] ?? ''; // Format: type|id|name|relationship
 $amount = $_POST['amount'] ?? 0;
 $description = $_POST['description'] ?? '';
-$expense_date = $_POST['expense_date'] ?? date('Y-m-d');
+// The day it was paid: 1 Jan 2025 up to today (the form used to lock it to today).
+[$expense_date, $date_error] = vk_condolence_date_check($_POST['expense_date'] ?? '');
 
 try {
     if (empty($member_id) || empty($deceased_info) || empty($amount)) {
         throw new Exception("Tafadhali jaza taarifa zote zinazohitajika.");
+    }
+    if ($date_error !== null) {
+        throw new Exception(vk_condolence_date_message($date_error, ($_SESSION['preferred_language'] ?? 'sw') !== 'en'));
     }
 
     $parts = explode('|', $deceased_info);
