@@ -102,7 +102,7 @@ if (!function_exists('vk_api_ledger_member_calc')) {
     function vk_api_ledger_member_calc(
         float $opening,
         float $newPool,
-        float $agmPaid,
+        float $deductions, // Makato: approved expenses charged to the member (AGM, Uniform…)
         float $assistance,
         float $monthlyRate,
         float $entranceFeeRate,
@@ -160,7 +160,7 @@ if (!function_exists('vk_api_ledger_member_calc')) {
         if ($entranceFromOpening) {
             $targetAmt += $entranceFeeRate;
         }
-        $standing  = cs_standing($opening, $newPool, $targetAmt, $assistance);
+        $standing  = cs_standing($opening, $newPool, $targetAmt, $assistance, $deductions);
 
         return [
             'opening'                  => $opening,
@@ -168,7 +168,7 @@ if (!function_exists('vk_api_ledger_member_calc')) {
             'monthly_by_month'         => $monthlyByMonth,
             'monthly_total'            => $monthlyTotal,
             'target_amt'               => $targetAmt,
-            'total_member_contributed' => $standing['total'] + $agmPaid,
+            'total_member_contributed' => $standing['total'],
             'balance'                  => $standing['balance'],
             'surplus_deficit'          => $standing['surplus_deficit'],
             'status'                   => $standing['status'],
@@ -235,12 +235,15 @@ if (!function_exists('vk_api_ledger_build')) {
         $st->execute([$startDate, $endDate]);
         $payouts = $st->fetchAll(PDO::FETCH_KEY_PAIR);
 
+        require_once __DIR__ . '/expense_categories.php';
+        $makato = vk_member_deductions($pdo, $startDate, $endDate);
+
         $thisMonth = date('Y-m-01');
 
         $rows = [];
         $totals = [
             'members' => 0, 'opening' => 0.0, 'entrance' => 0.0, 'monthly' => 0.0,
-            'contributed' => 0.0, 'assistance' => 0.0, 'agm' => 0.0, 'balance' => 0.0,
+            'contributed' => 0.0, 'assistance' => 0.0, 'agm' => 0.0, 'deductions' => 0.0, 'balance' => 0.0,
             'target' => 0.0, 'surplus_deficit' => 0.0,
         ];
 
@@ -250,12 +253,12 @@ if (!function_exists('vk_api_ledger_build')) {
 
             $opening = 0.0;
             $newPool = 0.0;
-            $agmPaid = 0.0;
+            $agmPaid = (float) ($makato[$mid] ?? 0); // Makato (kept under the old 'agm_paid' key for the app)
             foreach ($memberContribs as $c) {
                 if (fb_is_ring_fenced($c['contribution_type'])) {
                     continue; // Social Fund / membership deposit — not member savings
                 } elseif ($c['contribution_type'] === 'agm') {
-                    $agmPaid += (float) $c['amount'];
+                    continue; // AGM is now a Makato (charged to the member), not money in
                 } elseif (cs_is_opening($c['mkoba_trans_id'] ?? null, $c['account'] ?? null)) {
                     $opening += (float) $c['amount'];
                 } elseif (in_array($c['contribution_type'], ['entrance', 'monthly', 'share'], true)) {
@@ -300,7 +303,8 @@ if (!function_exists('vk_api_ledger_build')) {
                 'monthly_total'     => $calc['monthly_total'],
                 'total_contributed' => $calc['total_member_contributed'],
                 'assistance'        => $assistance,
-                'agm_paid'          => $agmPaid,
+                'agm_paid'          => $agmPaid, // = deductions; old key kept so the app keeps working
+                'deductions'        => $agmPaid,
                 'balance'           => $calc['balance'],
                 'target'            => $calc['target_amt'],
                 'valid_months'      => $validMonthsCount,
@@ -315,6 +319,7 @@ if (!function_exists('vk_api_ledger_build')) {
             $totals['contributed']     += $calc['total_member_contributed'];
             $totals['assistance']      += $assistance;
             $totals['agm']             += $agmPaid;
+            $totals['deductions']      += $agmPaid;
             $totals['balance']         += $calc['balance'];
             $totals['target']          += $calc['target_amt'];
             $totals['surplus_deficit'] += $calc['surplus_deficit'];

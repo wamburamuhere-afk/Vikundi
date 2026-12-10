@@ -124,6 +124,10 @@ $stmt = $pdo->prepare("
 $stmt->execute([$start_date, $end_date]);
 $payouts = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 
+// 6. Makato: approved expenses charged to members (AGM, Uniform…), in the same range.
+require_once __DIR__ . '/../../../includes/expense_categories.php';
+$makato = vk_member_deductions($pdo, $start_date, $end_date);
+
 function fmt($n) { return number_format($n, 0); }
 ?>
 
@@ -200,7 +204,7 @@ function fmt($n) { return number_format($n, 0); }
                             <th colspan="<?= $diff_months ?>" class="text-primary border-bottom text-center"><?= $is_sw ? 'Michango ya Kila Mwezi (Monthly)' : 'Monthly Subscriptions' ?></th>
                             <th rowspan="2" class="bg-light fw-bold text-center"><?= $is_sw ? 'Jumla' : 'Total' ?></th>
                             <th rowspan="2" class="text-center"><?= $is_sw ? 'Misaada' : 'Aid' ?></th>
-                            <th rowspan="2" class="text-center"><?= $is_sw ? 'AGM' : 'AGM' ?></th>
+                            <th rowspan="2" class="text-center" title="<?= $is_sw ? 'AGM, Uniform na matumizi mengine yanayokatwa kwa mwanachama' : 'AGM, Uniform and other expenses charged to the member' ?>"><?= $is_sw ? 'Makato' : 'Deductions' ?></th>
                             <th rowspan="2" class="fw-bold text-center text-primary"><?= $is_sw ? 'Baki' : 'Balance' ?></th>
                             <th colspan="2" class="bg-light text-center"><?= $is_sw ? 'Target' : 'Target' ?></th>
                             <th rowspan="2" class="fw-bold text-center text-primary"><?= $is_sw ? 'Ziada / Pungufu' : 'Surplus / Deficit' ?></th>
@@ -226,13 +230,13 @@ function fmt($n) { return number_format($n, 0); }
                             
                             $opening   = 0; // carried-in M-Koba savings (opening balance)
                             $new_pool  = 0; // NEW (non-imported) entrance + monthly
-                            $agm_paid  = 0;
+                            $makato_amt = (float) ($makato[$mid] ?? 0);
 
                             foreach ($m_contribs as $c) {
                                 if (fb_is_ring_fenced($c['contribution_type'])) {
                                     continue; // Social Fund / membership deposit — not member savings
                                 } elseif ($c['contribution_type'] == 'agm') {
-                                    $agm_paid += $c['amount'];
+                                    continue; // AGM is now a Makato (charged to the member), not money in
                                 } elseif (cs_is_opening($c['mkoba_trans_id'] ?? null, $c['account'] ?? null)) {
                                     // Money carried in from M-Koba is an opening balance, not a NEW
                                     // monthly payment — shown on its own, never skimmed for the
@@ -312,12 +316,12 @@ function fmt($n) { return number_format($n, 0); }
                             // module so the ledger, dashboard and reports can never disagree again.
                             // Opening counts toward the total, so carrying money in only reduces a
                             // deficit — it never creates one.
-                            $st = cs_standing((float)$opening, (float)$new_pool, (float)$target_amt, $total_assistance);
-                            $total_member_contributed = $st['total'] + $agm_paid; // savings + AGM (kept separate)
+                            $st = cs_standing((float)$opening, (float)$new_pool, (float)$target_amt, $total_assistance, $makato_amt);
+                            $total_member_contributed = $st['total'];
                             $balance                  = $st['balance'];
                             $surplus_deficit          = $st['surplus_deficit'];
                             $status_class             = $st['status'] === 'behind' ? 'text-danger' : 'text-success';
-                            $ledger_rows[] = compact('m', 'idx', 'opening', 'entrance_paid', 'monthly_total', 'total_member_contributed', 'total_assistance', 'agm_paid', 'balance', 'target_amt', 'surplus_deficit', 'status_class');
+                            $ledger_rows[] = compact('m', 'idx', 'opening', 'entrance_paid', 'monthly_total', 'total_member_contributed', 'total_assistance', 'makato_amt', 'balance', 'target_amt', 'surplus_deficit', 'status_class');
                         ?>
                         <tr>
                             <td class="text-center text-muted small"><?= $idx + 1 ?></td>
@@ -335,7 +339,7 @@ function fmt($n) { return number_format($n, 0); }
 
                             <td class="text-end fw-bold bg-light border-start"><?= fmt($total_member_contributed) ?></td>
                             <td class="text-end text-danger"><?= $total_assistance > 0 ? fmt($total_assistance) : '—' ?></td>
-                            <td class="text-end text-muted small"><?= fmt($agm_paid) ?></td>
+                            <td class="text-end text-danger"><?= $makato_amt > 0 ? fmt($makato_amt) : '—' ?></td>
                             <td class="text-end fw-bold text-primary"><?= fmt($balance) ?></td>
                             
                             <td class="text-center bg-light small"><?= $valid_months_count ?></td>
@@ -404,6 +408,12 @@ function fmt($n) { return number_format($n, 0); }
                         <div class="vk-card-row">
                             <span class="vk-card-label"><?= $is_sw ? 'Misaada' : 'Aid' ?></span>
                             <span class="vk-card-value text-danger">-<?= fmt($row['total_assistance']) ?></span>
+                        </div>
+                        <?php endif; ?>
+                        <?php if ($row['makato_amt'] > 0): ?>
+                        <div class="vk-card-row">
+                            <span class="vk-card-label"><?= $is_sw ? 'Makato' : 'Deductions' ?></span>
+                            <span class="vk-card-value text-danger">-<?= fmt($row['makato_amt']) ?></span>
                         </div>
                         <?php endif; ?>
                     </div>

@@ -100,6 +100,11 @@ $stmt->execute([$member_id]);
 $expenses = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $total_expenses = array_sum(array_column($expenses, 'amount'));
 
+// 8. Makato: approved Other Expenses charged to this member (AGM, Uniform…).
+require_once __DIR__ . '/../../../includes/expense_categories.php';
+$makato_lines = vk_member_deduction_lines($pdo, (int) $member_id);
+$makato_total = array_sum(array_map('floatval', array_column($makato_lines, 'amount')));
+
 $group = stmt_group($pdo);
 
 // The group asked for this wording verbatim, so it is not assembled from parts.
@@ -193,6 +198,8 @@ $money = fn(float $n): string => 'TSh ' . number_format($n, 0);
                 ($isSw ? 'Akiba ya M-Koba'      : 'Opening (M-Koba)')   => $money($opening),
                 ($isSw ? 'Michango Mipya'       : 'New Contributions')  => $money($new_money),
                 ($isSw ? 'Jumla Aliyotoa'       : 'Total Contributed')  => '<strong>' . $money($total_paid) . '</strong>',
+                ($isSw ? 'Makato (AGM, Uniform…)' : 'Deductions (AGM, Uniform…)') => $makato_total > 0
+                    ? '<span class="vk-neg">(' . number_format($makato_total, 0) . ')</span>' : $money(0),
                 ($isSw ? 'Kinachotakiwa Hadi Sasa' : 'Expected to Date')=> $money($expected),
                 ($isSw ? 'Ziada / Upungufu'     : 'Surplus / Deficit')  => $standing['surplus_deficit'] < 0
                     ? '<span class="vk-neg">(' . number_format(abs($standing['surplus_deficit']), 0) . ')</span>'
@@ -222,6 +229,24 @@ $money = fn(float $n): string => 'TSh ' . number_format($n, 0);
         ], $expenses),
         $isSw ? 'Hakuna rambirambi iliyolipwa kwa mwanachama huyu.' : 'No condolences have been paid to this member.'
     );
+    if ($makato_lines) {
+        stmt_bar_table(
+            $isSw ? 'Makato' : 'Deductions',
+            [
+                'date'     => $isSw ? 'Tarehe' : 'Date',
+                'category' => $isSw ? 'Aina' : 'Category',
+                'desc'     => $isSw ? 'Maelezo' : 'Description',
+                'amount'   => $isSw ? 'Kiasi' : 'Amount',
+            ],
+            array_map(fn(array $mk): array => [
+                'date'     => date('d M Y', strtotime($mk['expense_date'])),
+                'category' => htmlspecialchars(vk_gec_label($mk['category'] ?? null, $mk['subcategory'] ?? null) ?: '—'),
+                'desc'     => htmlspecialchars((string) $mk['description']),
+                'amount'   => '<strong>' . number_format((float) $mk['amount'], 0) . '</strong>',
+            ], $makato_lines),
+            ''
+        );
+    }
     ?>
 
     <div class="vk-stmt-title text-center" style="margin:16px 0 8px;">
