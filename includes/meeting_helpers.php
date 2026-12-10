@@ -109,3 +109,39 @@ if (!function_exists('vk_attendance_summary')) {
         return ['present' => $present, 'absent' => $total - $present, 'total' => $total];
     }
 }
+
+if (!function_exists('vk_meeting_roster_where')) {
+    /**
+     * Who is on a meeting's attendance list: every member record not deleted and not
+     * deceased. One definition for the meeting page, its printout and the save action,
+     * so the list a leader ticks is exactly the list that is saved.
+     */
+    function vk_meeting_roster_where(string $alias = 'c'): string {
+        return "({$alias}.status IS NULL OR {$alias}.status <> 'deleted') AND COALESCE({$alias}.is_deceased, 0) = 0";
+    }
+}
+
+if (!function_exists('vk_attendance_plan')) {
+    /**
+     * Each roster member's status from the ticked ids. Ids not on the roster are
+     * ignored, so a stale or forged id never creates a row.
+     *
+     * @param int[] $roster  member ids on the list (from the database)
+     * @param mixed $ticked  present[] as posted
+     * @return array<int,string> member id => 'present'|'absent'
+     */
+    function vk_attendance_plan(array $roster, $ticked): array {
+        $present = [];
+        foreach ((array) $ticked as $v) {
+            if (ctype_digit((string) $v)) {
+                $present[(int) $v] = true;
+            }
+        }
+        $plan = [];
+        foreach ($roster as $mid) {
+            $mid = (int) $mid;
+            $plan[$mid] = isset($present[$mid]) ? 'present' : 'absent';
+        }
+        return $plan;
+    }
+}

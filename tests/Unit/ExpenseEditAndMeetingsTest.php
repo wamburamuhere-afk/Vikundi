@@ -107,7 +107,7 @@ final class ExpenseEditAndMeetingsTest extends TestCase
         $this->assertStringContainsString('Waliohudhuria: <b>${present}</b> kati ya <b>${total}</b>', $view);
 
         $save = self::src('actions/save_meeting_attendance.php');
-        $this->assertStringContainsString("'present' => count(array_intersect_key(\$present, array_flip(\$roster)))", $save);
+        $this->assertStringContainsString("'present' => \$presentCount,", $save);
     }
 
     public function testAMeetingTakesSeveralDocuments(): void
@@ -122,5 +122,30 @@ final class ExpenseEditAndMeetingsTest extends TestCase
         $this->assertStringContainsString("foreach (\$_FILES['attachments']['name'] as \$i => \$filename) {", $save);
         $this->assertStringContainsString("'docs_saved' => \$docsSaved,", $save);
         $this->assertStringContainsString("if (\$err === UPLOAD_ERR_NO_FILE) continue; // an empty row", $save);
+    }
+
+    public function testTheAttendeesAreListedAndOnlyTicksArePosted(): void
+    {
+        require_once self::$root . '/includes/meeting_helpers.php';
+        // Ids not on the list are ignored; everyone on the list gets a status.
+        $this->assertSame([5 => 'present', 7 => 'absent', 9 => 'present'],
+            vk_attendance_plan([5, 7, 9], ['9', '5', '999', 'x', '-1']));
+        $this->assertSame([5 => 'absent'], vk_attendance_plan([5], null));
+        $this->assertSame("(c.status IS NULL OR c.status <> 'deleted') AND COALESCE(c.is_deceased, 0) = 0", vk_meeting_roster_where('c'));
+
+        $save = self::src('actions/save_meeting_attendance.php');
+        $this->assertStringNotContainsString("\$_POST['member_ids']", $save, 'the list comes from the database, not the form');
+        $this->assertStringContainsString("vk_attendance_plan(\$roster, \$_POST['present'] ?? [])", $save);
+        $this->assertStringContainsString("WHERE ' . vk_meeting_roster_where('c')", $save);
+
+        $view = self::src('app/constant/meetings/meeting_view.php');
+        $this->assertStringNotContainsString('name="member_ids[]"', $view, 'one field per ticked member only');
+        $this->assertStringContainsString('id="attendeesList"', $view);
+        $this->assertStringContainsString('rebuildAttendees();', $view);
+        $this->assertStringContainsString('data-show="present"', $view);
+        $this->assertStringContainsString("vk_meeting_roster_where('c')", $view, 'page and save use the same list');
+
+        $print = self::src('app/constant/meetings/meeting_print.php');
+        $this->assertStringContainsString("usort(\$roster, static fn(\$a, \$b) => [(\$a['att_status'] === 'present' ? 0 : 1)", $print);
     }
 }

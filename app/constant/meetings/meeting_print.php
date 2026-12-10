@@ -32,6 +32,8 @@ $members = $pdo->prepare("
 ");
 $members->execute(['mid' => $id]);
 $roster = $members->fetchAll(PDO::FETCH_ASSOC);
+// Those who attended first (A–Z), then the absent (A–Z): the printout leads with the attendees.
+usort($roster, static fn($a, $b) => [($a['att_status'] === 'present' ? 0 : 1), $a['name']] <=> [($b['att_status'] === 'present' ? 0 : 1), $b['name']]);
 
 require_once __DIR__ . '/../../../includes/meeting_helpers.php';
 $att = vk_attendance_summary(array_map(fn($r) => ['status' => $r['att_status']], $roster));

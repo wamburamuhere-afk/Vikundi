@@ -4,6 +4,23 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Meeting: list of who attended; attendance posts only the ticks
+
+**Branch:** `feat/meeting-attendees-list`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss could not see who attended after saving: the 18 ticked members were scattered among 430 tick boxes (the data was saved correctly: server check, meeting 1 = 18 present / 430 rows).
+
+**What changed:**
+- `app/constant/meetings/meeting_view.php`: a "Waliohudhuria (N)" card listing only the attendees, numbered A–Z, rebuilt after Save; filter buttons Wote / Waliohudhuria / Hawakuhudhuria on the tick list (work together with the name search).
+- `actions/save_meeting_attendance.php`: only `present[]` is posted; the list comes from the database (`vk_meeting_roster_where()`), statuses from `vk_attendance_plan()` (ids not on the list ignored), saved in one transaction. Before, every member's id was posted too (~2 fields per member), close to PHP's max_input_vars (1000) for 400+ members, past which ticks would be silently lost.
+- `app/constant/meetings/meeting_print.php`: attendees first (A–Z), then the absent.
+- `includes/meeting_helpers.php`: `vk_meeting_roster_where()`, `vk_attendance_plan()`.
+
+**Tests:** `ExpenseEditAndMeetingsTest::testTheAttendeesAreListedAndOnlyTicksArePosted`; unit suite green (2911). Local PHP server: 4 ticks posted → 4 present / 330 absent, attendees list 4, print lists them first, inline JS passes `node --check`; local data restored.
+
+---
+
 ## Session — 2026-12-10 — Edit pending expenses; meeting attendance search and count; several meeting documents
 
 **Branch:** `feat/boss-requests-dec`

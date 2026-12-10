@@ -20,19 +20,20 @@ $m = $stmt->fetch(PDO::FETCH_ASSOC);
 if (!$m) { redirectTo('meetings'); }
 
 // Roster + current attendance for this meeting.
+require_once __DIR__ . '/../../../includes/meeting_helpers.php';
 $members = $pdo->prepare("
     SELECT c.customer_id,
            TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS name,
            COALESCE(a.status, 'absent') AS att_status
       FROM customers c
       LEFT JOIN meeting_attendance a ON a.member_id = c.customer_id AND a.meeting_id = :mid
-     WHERE (c.status IS NULL OR c.status <> 'deleted') AND COALESCE(c.is_deceased, 0) = 0
+     WHERE " . vk_meeting_roster_where('c') . "
      ORDER BY c.first_name, c.last_name
 ");
 $members->execute(['mid' => $id]);
 $roster = $members->fetchAll(PDO::FETCH_ASSOC);
+$attendees = array_values(array_filter($roster, static fn($r) => $r['att_status'] === 'present'));
 
-require_once __DIR__ . '/../../../includes/meeting_helpers.php';
 $att = vk_attendance_summary(array_map(fn($r) => ['status' => $r['att_status']], $roster));
 
 // Default absence-fine amount (remembered from the last time fines were raised).
@@ -88,6 +89,24 @@ includeHeader();
             </div>
         </div>
 
+        <!-- Who attended: only the ticked members, numbered A–Z (UKUU, 2026-12: the ticks
+             were lost among 400+ names). Rebuilt in the browser after Save. -->
+        <div class="col-lg-7 order-lg-3">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold text-success"><i class="bi bi-person-check-fill me-2"></i><?= $t('Attended', 'Waliohudhuria') ?> (<span id="attendeesCount"><?= count($attendees) ?></span>)</h6>
+                </div>
+                <div class="card-body">
+                    <ol id="attendeesList" class="mb-0 small" style="columns:2;column-gap:28px;">
+                        <?php foreach ($attendees as $r): ?>
+                        <li><?= safe_output($r['name'] !== '' ? $r['name'] : ('Member #' . (int) $r['customer_id'])) ?></li>
+                        <?php endforeach; ?>
+                    </ol>
+                    <div id="attendeesEmpty" class="text-muted small<?= $attendees ? ' d-none' : '' ?>"><?= $t('No attendance saved yet. Tick the members who attended and press Save Attendance.', 'Bado hakuna mahudhurio. Weka alama kwa waliohudhuria kisha bonyeza Hifadhi Mahudhurio.') ?></div>
+                </div>
+            </div>
+        </div>
+
         <!-- Attendance -->
         <div class="col-lg-5">
             <div class="card border-0 shadow-sm h-100">
@@ -104,12 +123,16 @@ includeHeader();
                             <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
                             <input type="search" id="attSearch" class="form-control" autocomplete="off" placeholder="<?= $t('Search name...', 'Tafuta jina...') ?>">
                         </div>
+                        <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="attFilter">
+                            <button type="button" class="btn btn-outline-secondary active" data-show="all"><?= $t('All', 'Wote') ?></button>
+                            <button type="button" class="btn btn-outline-success" data-show="present"><?= $t('Attended', 'Waliohudhuria') ?></button>
+                            <button type="button" class="btn btn-outline-danger" data-show="absent"><?= $t('Absent', 'Hawakuhudhuria') ?></button>
+                        </div>
                         <?php endif; ?>
                         <div style="max-height:340px;overflow-y:auto;">
                             <?php foreach ($roster as $r): $mid = (int) $r['customer_id']; $present = $r['att_status'] === 'present'; ?>
                             <div class="form-check d-flex align-items-center justify-content-between border-bottom py-2 att-row" data-name="<?= htmlspecialchars(mb_strtolower($r['name'] !== '' ? $r['name'] : ('Member #' . $mid))) ?>">
                                 <label class="form-check-label small" for="att<?= $mid ?>"><?= safe_output($r['name'] !== '' ? $r['name'] : ('Member #' . $mid)) ?></label>
-                                <input type="hidden" name="member_ids[]" value="<?= $mid ?>">
                                 <input class="form-check-input att-box" type="checkbox" id="att<?= $mid ?>" name="present[]" value="<?= $mid ?>" <?= $present ? 'checked' : '' ?> <?= $can_edit ? '' : 'disabled' ?>>
                             </div>
                             <?php endforeach; ?>
@@ -169,16 +192,38 @@ $('.att-box').on('change', function(){
     $('#attCount').text(present + '/' + total);
 });
 // Search the attendance list by name (any part of the name, any case).
-$('#attSearch').on('input', function(){
-    const q = $(this).val().trim().toLowerCase();
+// and/or show only those ticked (Attended) or not ticked (Absent).
+let attShow = 'all';
+function applyAttFilter(){
+    const q = $('#attSearch').val().trim().toLowerCase();
     let shown = 0;
     $('.att-row').each(function(){
-        const hit = q === '' || String($(this).data('name')).includes(q);
+        const ticked = $(this).find('.att-box').is(':checked');
+        const hit = (q === '' || String($(this).data('name')).includes(q))
+                 && (attShow === 'all' || (attShow === 'present') === ticked);
         $(this).toggleClass('d-none', !hit).toggleClass('d-flex', hit);
         if (hit) shown++;
     });
     $('#attNoMatch').toggleClass('d-none', shown > 0);
+}
+$('#attSearch').on('input', applyAttFilter);
+$('#attFilter').on('click', 'button', function(){
+    $('#attFilter button').removeClass('active'); $(this).addClass('active');
+    attShow = $(this).data('show');
+    applyAttFilter();
 });
+// The "Attended" list, from the saved ticks, numbered A–Z (the roster is already A–Z).
+function rebuildAttendees(){
+    const $ol = $('#attendeesList').empty();
+    $('.att-row').each(function(){
+        if ($(this).find('.att-box').is(':checked')) {
+            $('<li>').text($.trim($(this).find('label').text())).appendTo($ol);
+        }
+    });
+    const n = $ol.children().length;
+    $('#attendeesCount').text(n);
+    $('#attendeesEmpty').toggleClass('d-none', n > 0);
+}
 $('#attendanceForm').on('submit', function(e){
     e.preventDefault();
     const $btn = $(this).find('button[type=submit]'); const old = $btn.html();
@@ -190,6 +235,7 @@ $('#attendanceForm').on('submit', function(e){
                 const present = Number(res.present || 0), total = Number(res.total || 0);
                 $('#attCount').text(present + '/' + total);
                 $('#absentCount').text(total - present);
+                rebuildAttendees();
                 Swal.fire({icon:'success', title:isSw?'Mahudhurio yamehifadhiwa':'Attendance saved',
                     html: isSw ? `Waliohudhuria: <b>${present}</b> kati ya <b>${total}</b><br><span class="text-muted small">Hawakuhudhuria: ${total - present}</span>`
                                : `Attended: <b>${present}</b> of <b>${total}</b><br><span class="text-muted small">Absent: ${total - present}</span>`});
