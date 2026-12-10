@@ -4,6 +4,27 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Portal Release 1: phone directory and one-click login check
+
+**Branch:** `feat/portal-directory-sso`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** one login for all groups (boss confirmed 2026-12-10; design in `docs/PORTAL.md`). Release 1 is the groundwork, invisible to users.
+
+**Server (done with Jabir, before the code):** the test site also answers at `https://test.vikundi.bjptechnologies.co.tz` (same folder, own certificate) so `vikundi.bjptechnologies.co.tz` can become the portal. Incident: certbot, run before the name had its own :443 vhost, put the test certificate into `zz-vikundi-groups.conf` — every group served the wrong certificate for a few minutes until it was restored (backup in /root). Lesson: make the :443 vhost first.
+
+**What changed:**
+- `includes/portal.php` (new): Tanzanian mobile normalising, directory rows (a phone shared by several logins in one group is left out for that group), Ed25519 tickets (60 s, max 120 s, group + user + phone + random id), refusal messages, public key from `/etc/vikundi/portal.php`, single-use record.
+- `sso.php` (new, route `sso`): shared server only; checks the ticket for this group, records its id before anything else (works once), requires an active user with the same phone, then logs in. Every refusal is audit-logged.
+- `includes/login_session.php` (new): the login's session setup moved out of `actions/login.php` unchanged, shared with `sso.php` (portal logins are audited "(Vikundi portal)").
+- `database/add_portal_sso.php` (migrate.php): `portal_sso_used`. `database/control/add_portal.sql`: `portal_directory` + provisioner grants.
+- `bin/portal_sync.php` + `deploy/systemd/vikundi-portal-sync.*` (every 15 min): reads groups with their own logins, writes the registry as the provisioner (`--dry-run`). `bin/portal_keys.php`: `--generate` (never overwrites) and `--ticket` (a test link).
+- `docs/PORTAL.md`; deploy.yml comment (test site address).
+
+**Tests:** `PortalTest` (11); SEC-009 / landing tests now read `includes/login_session.php`. Full suite green (2956). Local: fake shared-server mode → good ticket logs in (302 → my_home, audit line), reuse / other group / wrong phone / pending account / garbage all refused (400) and logged; login form still logs in and refuses a wrong password; sync on a throwaway registry: dry run writes nothing, 8 of 11 active logins (3 without a valid mobile), rerun same, suspended group excluded; key tool refuses to overwrite. Local data restored.
+
+---
+
 ## Session — 2026-12-10 — Other Expenses categories (AGM, Uniform) and Makato charged to many members
 
 **Branch:** `feat/expense-categories-makato`
