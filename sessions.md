@@ -4,6 +4,24 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-11 — Portal Release 4: the app API (phone sign-in for the mobile app)
+
+**Branch:** `feat/portal-app-api`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** the mobile app gets the same one-login-for-all-groups as the website, replacing the group-code step.
+
+**What changed:**
+- `portal/src/api.php` (routed from `portal/public/index.php` before any session starts): `POST /api/v1/auth/start`, `/auth/code/send`, `/auth/code/verify`, `/auth/password`, `/auth/login`, `/auth/logout`, `GET /me`, `/groups`, `POST /groups/{id}/open`, `GET /health`. Bearer tokens `vkp_…`, stored as sha256 in `portal_api_tokens` (`database/control/add_portal_api.sql`): 30 days idle / 90 days max; setup tokens 15 min, once. Groups' JSON envelope; `Accept-Language: sw` for Swahili.
+- `api/v1/auth/portal.php` (every group): ticket → the group's normal access/refresh tokens; same checks as `/sso` (signature, this group, 60 s, single use, active, same phone, portal setting + role).
+- Shared with the website: `portal/src/core.php` (split from `bootstrap.php`: config, DB, language), `data.php` now returns error codes and `portal_message()` has the words; a new password revokes all app sessions (also when set on the website).
+- `includes/portal.php`: token, expiry, language and group-entry helpers. `docs/PORTAL_APP_API.md` for the app.
+- Tests: `tests/Unit/PortalAppApiTest.php`; `EndpointAuthSweepTest` exempts `api/v1/auth/portal.php` (issues tokens from a signed ticket). Driven end to end against local portal + group servers: 33 checks (first setup, wrong/expired codes, weak password, setup token reuse, login, lockout, forgot → old sessions revoked, 90-day cap, open, exchange, ticket reuse, leaders-only refusal, forged ticket, logout) and the website's flows still work.
+
+**Server step:** `sudo mysql -u root -p vikundi_control < database/control/add_portal_api.sql`.
+
+---
+
 ## Session — 2026-12-10 — Portal Release 3: "Badili kikundi" (switch group)
 
 **Branch:** `feat/portal-switch-group`

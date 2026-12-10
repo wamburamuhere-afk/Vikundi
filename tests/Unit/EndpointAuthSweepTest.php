@@ -83,6 +83,7 @@ class EndpointAuthSweepTest extends TestCase
         'actions/login.php'                => 'Creates the session; cannot require one.',
         'api/v1/auth/login.php'            => 'Issues the token; cannot require one. Token equivalent of actions/login.php.',
         'api/v1/auth/refresh.php'          => 'Authorised by the refresh token it is given, not by an access token.',
+        'api/v1/auth/portal.php'           => 'Issues the token from a one-time ticket signed by the central portal (verified, single use); cannot require one.',
         'actions/process_registration.php' => 'Public self-registration (MAP §2.3).',
         'actions/forgot_password.php'      => 'Public password-reset request.',
         'actions/reset_password.php'       => 'Public; authorised by the emailed token, not a session.',
