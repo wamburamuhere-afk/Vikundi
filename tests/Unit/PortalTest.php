@@ -122,10 +122,10 @@ final class PortalTest extends TestCase
         $this->assertStringContainsString('vk_tenant_current()', $sso, 'only on the shared server');
         $this->assertStringContainsString("(string) \$tenant['subdomain']", $sso, 'audience = this group');
         $claim = strpos($sso, 'vk_portal_claim_jti(');
-        $userQ = strpos($sso, 'SELECT * FROM users');
+        $userQ = strpos($sso, 'FROM users u');
         $this->assertNotFalse($claim);
         $this->assertLessThan($userQ, $claim, 'the ticket is used up before anything else is checked');
-        $this->assertStringContainsString("status = 'active'", $sso);
+        $this->assertStringContainsString("u.status = 'active'", $sso);
         $this->assertStringContainsString("vk_portal_phone(\$user['phone'] ?? '') !== \$claims['ph']", $sso);
         $this->assertStringContainsString("vk_login_establish(\$pdo, \$user, 'portal')", $sso);
         $this->assertStringContainsString("'sso' => ROOT_DIR . '/sso.php'", file_get_contents("$root/roots.php"));

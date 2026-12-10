@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     db_user       VARCHAR(32)  NOT NULL,
     status        ENUM('provisioning','active','suspended','archived') NOT NULL DEFAULT 'provisioning',
     is_demo       TINYINT(1)   NOT NULL DEFAULT 0,
+    portal        ENUM('off','leaders','all') NOT NULL DEFAULT 'off', -- central portal access (includes/portal.php)
     features      JSON         NULL,          -- {"shares":false,...}; unlisted = on (includes/features.php)
     sms           JSON         NULL,          -- Sender ID, on/off, price, SMS bought (includes/sms_platform.php)
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
