@@ -4,15 +4,21 @@
  * (Apache: FallbackResource /index.php). See docs/PORTAL.md.
  */
 
-require_once __DIR__ . '/../src/bootstrap.php';
-require_once __DIR__ . '/../src/data.php';
-require_once __DIR__ . '/../src/pages.php';
-
 $path = '/' . trim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH), '/');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method === 'HEAD') {
     $method = 'GET'; // uptime checks; the web server sends no body for HEAD
 }
+
+// The mobile app's JSON API: no session, no cookies, no CSRF (Bearer tokens). portal/src/api.php
+if ($path === '/api/v1' || str_starts_with($path, '/api/v1/')) {
+    require_once __DIR__ . '/../src/api.php';
+    api_dispatch($path, $method);
+}
+
+require_once __DIR__ . '/../src/bootstrap.php';
+require_once __DIR__ . '/../src/data.php';
+require_once __DIR__ . '/../src/pages.php';
 
 if (preg_match('#^/lang/(sw|en)$#', $path, $m)) {
     $_SESSION['lang'] = $m[1];
