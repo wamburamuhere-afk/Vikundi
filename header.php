@@ -12,6 +12,7 @@ if (!isset($_SESSION['user_id'])) {
 // Audit SEC-009: enforce the idle and absolute session bounds on every UI page.
 require_once __DIR__ . '/includes/session_guard.php';
 require_once __DIR__ . '/includes/features.php'; // vk_feature() for the menus below
+require_once __DIR__ . '/includes/portal.php'; // vk_portal_switch_url() for the "Badili kikundi" item
 if (vk_session_expired()) {
     vk_session_end();
     header("Location: login?expired=1");
@@ -757,6 +758,14 @@ try {
                             <ul class="dropdown-menu dropdown-menu-end shadow border-0 mt-0">
                                 <li><a class="dropdown-item" href="<?= getUrl('profile') ?>"><i class="bi bi-person me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Wasifu Wangu' : 'My Profile' ?></a></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('my_settings') ?>"><i class="bi bi-gear me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Mipangilio Yangu' : 'My Settings' ?></a></li>
+<?php
+                                // Came in through the central portal: offer the way back to "Vikundi Vyangu".
+                                $vkSwitchUrl = !empty($_SESSION['via_portal']) && function_exists('vk_portal_switch_url')
+                                    ? vk_portal_switch_url(function_exists('vk_tenant_current') ? vk_tenant_current() : null, (string) ($_SERVER['HTTP_HOST'] ?? ''))
+                                    : null;
+                                if ($vkSwitchUrl !== null): ?>
+                                <li><a class="dropdown-item fw-semibold" href="<?= htmlspecialchars($vkSwitchUrl) ?>"><i class="bi bi-arrow-left-right text-primary me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Badili Kikundi' : 'Switch Group' ?></a></li>
+                                <?php endif; ?>
                                 <li><a class="dropdown-item" href="<?= getUrl('guide') ?>" target="_blank" rel="noopener"><i class="bi bi-book me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Mwongozo wa Kikundi' : 'Group Guide' ?></a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><a class="dropdown-item" href="<?= getUrl('help') ?>"><i class="bi bi-question-circle"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Msaada' : 'Help' ?></a></li>
