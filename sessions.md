@@ -4,6 +4,21 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Portal Release 3: "Badili kikundi" (switch group)
+
+**Branch:** `feat/portal-switch-group`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** someone who opened a group from the portal needs a way back to their group list without typing the portal address.
+
+**What changed:**
+- `header.php`: "Badili Kikundi" / "Switch Group" in the user menu, only when `$_SESSION['via_portal']` is set (portal logins); links to `https://<base domain>/groups`. Normal logins see nothing new. The current group stays logged in.
+- `includes/portal.php`: `vk_portal_switch_url($tenant, $host)` — the base domain is the host without the group's own prefix; null (item hidden) outside a group site or on a host that does not fit.
+- `portal/public/index.php`: HEAD is answered like GET (was 404; matters for uptime checks).
+- Tests: `tests/Unit/PortalSwitchGroupTest.php`. No server steps.
+
+---
+
 ## Session — 2026-12-10 — Portal Release 2: the portal site and per-group access
 
 **Branch:** `feat/portal-site`

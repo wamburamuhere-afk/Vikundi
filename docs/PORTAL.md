@@ -17,9 +17,9 @@ Confirmed by UKUU's boss on 2026-12-10. People in several groups (71 are in both
 
 ## Releases
 
-1. **Directory + group-side ticket check** (this one) — nothing visible to users.
-2. **Portal site** at `vikundi.bjptechnologies.co.tz` + per-group access (the test site moved to `test.vikundi.bjptechnologies.co.tz` on 2026-12-10).
-3. "Badili kikundi" button inside each group + guide. Later: the mobile app.
+1. **Directory + group-side ticket check** — nothing visible to users. Live 2026-12-10.
+2. **Portal site** at `vikundi.bjptechnologies.co.tz` + per-group access (the test site moved to `test.vikundi.bjptechnologies.co.tz` on 2026-12-10). Live 2026-12-10.
+3. **"Badili kikundi"** in the user menu of every group, shown only to people who came in through the portal (`$_SESSION['via_portal']`); it opens the portal's "Vikundi Vyangu" (`vk_portal_switch_url()`, the host without the group's prefix). The group stays logged in. No server steps. Still to do: a member guide. Later: the mobile app.
 
 ## Server steps for Release 2 (after it is deployed)
 

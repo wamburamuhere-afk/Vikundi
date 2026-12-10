@@ -406,3 +406,28 @@ if (!function_exists('vk_portal_code_sms')) {
             : "Vikundi: namba yako ya kuthibitisha ni $code. Inaisha baada ya dakika 10. Usimpe mtu yeyote.";
     }
 }
+
+if (!function_exists('vk_portal_switch_url')) {
+    /**
+     * Where the "Badili kikundi" menu item points: the portal's group list.
+     * The portal lives on the base domain (vikundi.bjptechnologies.co.tz), the
+     * group on <subdomain>.<base>, so the base is the host without the group's
+     * own prefix. Null when not in a group site or the host does not fit, and
+     * the item is then hidden. The host was already matched to this group by
+     * the tenant lookup, so it is not taken on trust.
+     */
+    function vk_portal_switch_url(?array $tenant, string $host): ?string
+    {
+        $sub = strtolower(trim((string) ($tenant['subdomain'] ?? '')));
+        $host = strtolower(trim($host));
+        $host = (string) preg_replace('/:\d+$/', '', $host); // drop a port
+        if ($sub === '' || !str_starts_with($host, $sub . '.')) {
+            return null;
+        }
+        $base = substr($host, strlen($sub) + 1);
+        if ($base === '' || !preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/', $base)) {
+            return null;
+        }
+        return 'https://' . $base . '/groups';
+    }
+}

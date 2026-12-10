@@ -10,6 +10,9 @@ require_once __DIR__ . '/../src/pages.php';
 
 $path = '/' . trim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH), '/');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if ($method === 'HEAD') {
+    $method = 'GET'; // uptime checks; the web server sends no body for HEAD
+}
 
 if (preg_match('#^/lang/(sw|en)$#', $path, $m)) {
     $_SESSION['lang'] = $m[1];
