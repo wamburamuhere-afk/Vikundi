@@ -152,6 +152,7 @@ $routes = [
     // CORE PAGES
     // ========================================================================
     'login' => ROOT_DIR . '/login.php',
+    'sso' => ROOT_DIR . '/sso.php', // central portal one-click login (includes/portal.php)
     'logout' => ROOT_DIR . '/logout.php',
     // Public, no session/auth of any kind — the Play Store's own crawler and a
     // logged-out visitor must both reach this with zero redirects. Referenced

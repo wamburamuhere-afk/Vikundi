@@ -21,7 +21,8 @@ class MemberLandingFixTest extends TestCase
     {
         $action = $this->src('actions/login.php');
         $this->assertStringContainsString("\$response['redirect']", $action);
-        $this->assertStringContainsString('getLandingPage()', $action);
+        $this->assertStringContainsString('vk_login_establish(', $action);
+        $this->assertStringContainsString('getLandingPage()', $this->src('includes/login_session.php'));
 
         $page = $this->src('login.php');
         // the page follows the server's redirect, not a hardcoded dashboard

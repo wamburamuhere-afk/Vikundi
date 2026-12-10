@@ -66,6 +66,7 @@ $migrations = [
     'add_sms_reminders.php', // sms_reminder_log (one contribution SMS reminder per member per month), includes/sms_reminders.php
     'add_sms_purchases.php', // sms_purchases (the group's copy of its prepaid SMS bundles, from the registry via bin/sms_sync.php)
     'add_general_expense_categories.php', // Other Expenses categories (AGM, Uniform) + expenses charged to many members (Makato)
+    'add_portal_sso.php', // portal_sso_used: one-click portal tickets accepted once (sso.php)
 ];
 
 echo "== Vikundi database migrations ==\n";

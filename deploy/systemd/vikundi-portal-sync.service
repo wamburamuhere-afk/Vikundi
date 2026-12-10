@@ -1,0 +1,13 @@
+# The central portal's phone directory: which groups each phone can open
+# (bin/portal_sync.php, includes/portal.php).
+# Install: sudo cp deploy/systemd/vikundi-portal-sync.* /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now vikundi-portal-sync.timer
+# Logs:    journalctl -u vikundi-portal-sync -n 50
+[Unit]
+Description=Vikundi portal directory sync
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/vikundi/app
+ExecStart=/usr/bin/php /srv/vikundi/app/bin/portal_sync.php

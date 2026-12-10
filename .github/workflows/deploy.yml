@@ -2,7 +2,7 @@ name: Deploy
 
 # main    → the live groups (shared folder /srv/vikundi/app: UKUU, demo, Wise
 #           Wallet, the super-admin panel). Every group's database is migrated.
-# develop → the test site, vikundi.bjptechnologies.co.tz, where changes are
+# develop → the test site, test.vikundi.bjptechnologies.co.tz (moved 2026-12-10; vikundi.bjptechnologies.co.tz becomes the portal), where changes are
 #           checked before they are released to main.
 # The branch that was pushed is the branch that is deployed: a target never
 # receives code from the other branch.
