@@ -18,6 +18,8 @@
  *   php bin/provision_tenant.php --archive=wisewallet     (final backup, then offline for good; deletes nothing)
  *   php bin/provision_tenant.php --features=ukuu --set=shares:off,dividends:off
  *                                                         (which optional features the group has; see includes/features.php)
+ *   php bin/provision_tenant.php --portal=ukuu --access=leaders   (who can use the central portal for this group:
+ *                                                         off (default) | leaders | all; see includes/portal.php)
  *   php bin/provision_tenant.php --sms=ukuu --approve=UKUUMSAKUZI   (the Sender ID, exactly as NextSMS registered it)
  *   php bin/provision_tenant.php --sms=ukuu --reject="Name taken"   (answer the group's Sender ID request)
  *   php bin/provision_tenant.php --sms=ukuu --set=enabled:on,price:15
@@ -346,6 +348,24 @@ if (isset($args['sms'])) {
     $reg->prepare('UPDATE tenants SET sms = ? WHERE id = ?')->execute([vk_sms_encode($sms), $row['id']]);
     out("{$row['subdomain']}: $detail");
     server_audit($reg, 'SMS settings', $row['subdomain'], 'done', $detail);
+    exit(0);
+}
+
+// ── --portal ─────────────────────────────────────────────────────────────────
+if (isset($args['portal'])) {
+    require_once __DIR__ . '/../includes/portal.php';
+    $row = tenant_or_fail($reg, (string) $args['portal']);
+    if (!array_key_exists('portal', $row)) {
+        fail('the registry has no portal column yet: run database/control/add_portal_site.sql as MySQL root.');
+    }
+    $want = (string) ($args['access'] ?? '');
+    if (!in_array($want, vk_portal_access_modes(), true)) {
+        fail('--access must be one of: ' . implode(', ', vk_portal_access_modes()) . " (now: " . vk_portal_access_mode($row) . ')');
+    }
+    $before = vk_portal_access_mode($row);
+    $reg->prepare('UPDATE tenants SET portal = ? WHERE id = ?')->execute([$want, $row['id']]);
+    out("{$row['subdomain']}: portal access $before -> $want (the directory follows within 15 minutes, or run bin/portal_sync.php)");
+    server_audit($reg, 'portal access', $row['subdomain'], 'done', "$before -> $want");
     exit(0);
 }
 

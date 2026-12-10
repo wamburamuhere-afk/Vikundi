@@ -5,7 +5,8 @@
  *
  * The ticket must be signed by the portal, name THIS group, be at most two minutes
  * old and never used before; the person must still be an active login here with
- * the same phone. Then they are logged in exactly like the login form does
+ * the same phone, and the group's portal setting (tenants.portal: off / leaders /
+ * all) must still let them in. Then they are logged in exactly like the login form does
  * (includes/login_session.php). Anything wrong → a plain message and the normal
  * login. Only on the shared multi-group server; a single site has no portal.
  */
@@ -52,13 +53,19 @@ if (!vk_portal_claim_jti($pdo, $claims['jti'], $claims['uid'], $_SERVER['REMOTE_
     $fail('used', $claims['uid']);
 }
 
-$st = $pdo->prepare("SELECT * FROM users WHERE user_id = ? AND status = 'active'");
+$st = $pdo->prepare("SELECT u.*, r.role_name AS portal_role FROM users u LEFT JOIN roles r ON r.role_id = u.role_id WHERE u.user_id = ? AND u.status = 'active'");
 $st->execute([$claims['uid']]);
 $user = $st->fetch(PDO::FETCH_ASSOC);
 // Still the same person: the phone the portal knew must still be theirs here.
 if (!$user || vk_portal_phone($user['phone'] ?? '') !== $claims['ph']) {
     $fail('account', $claims['uid']);
 }
+// The group's setting decides now, not when the directory was last refreshed
+// (e.g. UKUU: leaders only — a member is refused even with a valid ticket).
+if (!vk_portal_role_allowed(vk_portal_access_mode($tenant), $user['portal_role'] ?? null, $user['user_role'] ?? null)) {
+    $fail('not allowed', $claims['uid']);
+}
+unset($user['portal_role']);
 
 require_once __DIR__ . '/includes/login_session.php';
 $landing = vk_login_establish($pdo, $user, 'portal');

@@ -12,15 +12,26 @@ Confirmed by UKUU's boss on 2026-12-10. People in several groups (71 are in both
 | Signing keys | `/etc/vikundi/portal.php` (public), `/etc/vikundi/portal_private.php` (private) | `bin/portal_keys.php --generate`. Groups hold only the public key, so no group can make a ticket |
 | Ticket | `includes/portal.php` | Ed25519-signed: group, user_id, phone, 60 s life (120 s maximum), random id |
 | Group check | `sso.php` (route `sso`) | signature, this group, not expired, **used once** (`portal_sso_used`), user still active with the same phone → logged in exactly like the login form (`includes/login_session.php`) |
-| Portal site | Release 2 | phone + one password (SMS code to set up / forgot), "Vikundi Vyangu" list |
+| Group setting | `tenants.portal`: `off` (default) / `leaders` / `all` | `bin/provision_tenant.php --portal=<g> --access=…`. The sync lists only who the setting allows; `/sso` checks it again at login. UKUU = leaders, Marafiki Daima = all (2026-12-10) |
+| Portal site | `portal/` (own Apache site, `deploy/apache/vikundi-portal.conf`) | phone → password, or first time / forgot: 6-digit SMS code (10 min, 5 tries, hashed) → set password → "Vikundi Vyangu" → Open (60 s ticket to the group's `/sso`). Lockout 5 wrong passwords = 15 min; SMS limits 1/min, 3/hour, 6/day per phone, 15/hour per IP; no JavaScript, strict CSP, CSRF on every form; audit in `portal_audit` |
 
 ## Releases
 
 1. **Directory + group-side ticket check** (this one) — nothing visible to users.
-2. Portal site at `vikundi.bjptechnologies.co.tz` (the test site moved to `test.vikundi.bjptechnologies.co.tz` on 2026-12-10).
+2. **Portal site** at `vikundi.bjptechnologies.co.tz` + per-group access (the test site moved to `test.vikundi.bjptechnologies.co.tz` on 2026-12-10).
 3. "Badili kikundi" button inside each group + guide. Later: the mobile app.
 
-## Server steps for Release 1 (after it is deployed)
+## Server steps for Release 2 (after it is deployed)
+
+1. The portal's MySQL login + tables (`openssl rand -hex 24` makes the password; keep it for step 2):
+   `CREATE USER 'vikundi_portal'@'localhost' IDENTIFIED BY '<password>';` then
+   `sudo mysql -u root -p vikundi_control < database/control/add_portal_site.sql`
+2. `/etc/vikundi/portal_site.php` from `deploy/portal_site.example.php` (root:www-data, 0640): the password and an approved Sender ID.
+3. The portal reads the private key: `sudo chgrp www-data /etc/vikundi/portal_private.php && sudo chmod 0640 /etc/vikundi/portal_private.php`
+4. Who can use it: `php bin/provision_tenant.php --portal=ukuu --access=leaders` and `--portal=marafikidaima --access=all`, then `php bin/portal_sync.php`.
+5. Apache: swap the old test-site config of `vikundi.bjptechnologies.co.tz` for `deploy/apache/vikundi-portal.conf` (uses the existing certificate: no certbot).
+
+## Server steps for Release 1 (done 2026-12-10)
 
 ```
 cd /srv/vikundi/app
