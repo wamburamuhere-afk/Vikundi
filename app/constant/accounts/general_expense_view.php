@@ -20,9 +20,12 @@ $stmt = $pdo->prepare("
            rr.role_name AS reviewer_role,
            TRIM(CONCAT_WS(' ', ua.first_name, ua.middle_name, ua.last_name)) AS approver_name,
            ra.role_name AS approver_role,
-           TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name
+           TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name,
+           gc.name AS gec_category, gs.name AS gec_subcategory
       FROM general_expenses ge
       LEFT JOIN customers c ON ge.member_id = c.customer_id
+      LEFT JOIN general_expense_categories gc ON gc.id = ge.category_id
+      LEFT JOIN general_expense_categories gs ON gs.id = ge.subcategory_id
       LEFT JOIN users uc ON ge.created_by  = uc.user_id
       LEFT JOIN roles rc ON uc.role_id     = rc.role_id
       LEFT JOIN users ur ON ge.reviewed_by = ur.user_id
@@ -37,6 +40,20 @@ if (!$ge) { redirectTo('accounts/other_expenses'); }
 
 $settings = $pdo->query("SELECT setting_key, setting_value FROM group_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
 $currency = $settings['currency'] ?? 'TZS';
+
+// Members this expense is charged to (Makato): category "charged to members".
+require_once __DIR__ . '/../../../includes/expense_categories.php';
+$charged = [];
+try {
+    $cm = $pdo->prepare("SELECT gm.member_id, gm.amount, TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS name
+                           FROM general_expense_members gm LEFT JOIN customers c ON c.customer_id = gm.member_id
+                          WHERE gm.expense_id = ? ORDER BY c.first_name, c.last_name");
+    $cm->execute([$id]);
+    $charged = $cm->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $charged = [];
+}
+$gec_label = vk_gec_label($ge['gec_category'] ?? null, $ge['gec_subcategory'] ?? null);
 
 $status    = $ge['status'] ?? 'pending';
 $badge_map = ['pending'=>'warning','reviewed'=>'info','approved'=>'success','rejected'=>'danger'];
@@ -115,13 +132,22 @@ includeHeader();
                         <tr>
                             <td class="text-muted small fw-semibold"><?= $is_sw?'Imegharimiwa':'Charged To' ?></td>
                             <td>
-                                <?php if (!empty($ge['member_id']) && trim((string)($ge['member_name'] ?? '')) !== ''): ?>
+                                <?php if ($charged): ?>
+                                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill px-2"><i class="bi bi-people-fill me-1"></i><?= count($charged) ?> <?= $is_sw ? 'wanachama' : 'members' ?> × <?= number_format((float) $charged[0]['amount'], 2) ?></span>
+                                    <div class="small text-muted mt-1"><?= $is_sw ? 'Kila mmoja anakatwa kwenye salio lake baada ya kuidhinishwa.' : 'Each is charged from their balance once approved.' ?></div>
+                                <?php elseif (!empty($ge['member_id']) && trim((string)($ge['member_name'] ?? '')) !== ''): ?>
                                     <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2"><i class="bi bi-person-fill me-1"></i><?= safe_output($ge['member_name']) ?></span>
                                 <?php else: ?>
                                     <span class="text-muted"><i class="bi bi-people me-1"></i><?= $is_sw?'Kikundi (Jumla)':'Whole organization' ?></span>
                                 <?php endif; ?>
                             </td>
                         </tr>
+                        <?php if ($gec_label !== ''): ?>
+                        <tr>
+                            <td class="text-muted small fw-semibold"><?= $is_sw?'Aina ya Matumizi':'Category' ?></td>
+                            <td><?= safe_output($gec_label) ?></td>
+                        </tr>
+                        <?php endif; ?>
                         <?php if (!empty($ge['category'])): ?>
                         <tr>
                             <td class="text-muted small fw-semibold"><?= $is_sw?'Kategoria':'Category' ?></td>
@@ -172,6 +198,26 @@ includeHeader();
         </div>
     </div>
 
+    <?php if ($charged): ?>
+    <div class="card shadow-sm mt-3">
+        <div class="card-header bg-white py-2 fw-bold text-primary border-0 d-flex justify-content-between">
+            <span><i class="bi bi-people-fill me-1"></i><?= $is_sw ? 'Wanachama wanaokatwa' : 'Members charged' ?> (<?= count($charged) ?>)</span>
+            <span><?= $currency ?> <?= number_format(array_sum(array_map(static fn($r) => (float) $r['amount'], $charged)), 2) ?></span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive" style="max-height:360px;overflow-y:auto;">
+                <table class="table table-sm table-striped mb-0">
+                    <thead class="table-light"><tr><th style="width:60px">#</th><th><?= $is_sw ? 'Jina' : 'Name' ?></th><th class="text-end"><?= $is_sw ? 'Kiasi' : 'Amount' ?></th></tr></thead>
+                    <tbody>
+                    <?php foreach ($charged as $i => $cm): ?>
+                        <tr><td><?= $i + 1 ?></td><td><?= safe_output($cm['name'] !== '' && $cm['name'] !== null ? $cm['name'] : ('#' . $cm['member_id'])) ?></td><td class="text-end"><?= number_format((float) $cm['amount'], 2) ?></td></tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
     <?php
         // Attached documents (detail view only). Reusable component — pass true
         // to $show here; the print page keeps them off.

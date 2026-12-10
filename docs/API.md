@@ -1895,8 +1895,9 @@ together for a grid. A `0` in a column the member's `valid_months` doesn't yet r
 yet," not "missed"; a `0` inside the valid range with no fixed monthly rate can also just mean the
 group has no target (`totals.target` is `0` in that case, matching Contributions' `has_target` rule).
 
-`agm_paid` is kept separate from `total_contributed`'s savings component and from `balance` —
-`balance` is exactly `opening + monthly - assistance`, matching `standing`
+`deductions` (Makato: approved Other Expenses charged to the member — AGM, Uniform, …) is
+also returned as `agm_paid` for older app builds. It is not part of `total_contributed`;
+`balance` is exactly `opening + monthly - assistance - deductions`. `standing`
 (`ontrack` \| `ahead` \| `behind`, same three values as `cs_standing()` everywhere else in this API).
 
 `end_date` before `start_date`, or a range over 120 months, is **422**:

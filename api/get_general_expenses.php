@@ -25,13 +25,21 @@ try {
     // stat cards, so a member view shows that member's totals.
     $scopeWhere = "";
     $params = [];
+    // An expense concerns a member either by the old single-member label (member_id)
+    // or as one of the members it is charged to (general_expense_members, Makato).
+    $hasLines = "EXISTS (SELECT 1 FROM general_expense_members gm WHERE gm.expense_id = ge.id)";
+    $amountExpr = 'ge.amount';
     if ($member_id > 0) {
-        $scopeWhere .= " AND ge.member_id = :mid";
+        $scopeWhere .= " AND (ge.member_id = :mid OR EXISTS (SELECT 1 FROM general_expense_members gm WHERE gm.expense_id = ge.id AND gm.member_id = :mid2))";
         $params['mid'] = $member_id;
+        $params['mid2'] = $member_id;
+        // A member's view counts only their own share of a shared expense.
+        $amountExpr = "CASE WHEN ge.member_id = :mid3 THEN ge.amount
+                            ELSE COALESCE((SELECT gm.amount FROM general_expense_members gm WHERE gm.expense_id = ge.id AND gm.member_id = :mid4), 0) END";
     } elseif ($scope === 'general') {
-        $scopeWhere .= " AND ge.member_id IS NULL";
+        $scopeWhere .= " AND ge.member_id IS NULL AND NOT $hasLines";
     } elseif ($scope === 'member') {
-        $scopeWhere .= " AND ge.member_id IS NOT NULL";
+        $scopeWhere .= " AND (ge.member_id IS NOT NULL OR $hasLines)";
     }
     if ($date_from) {
         $scopeWhere .= " AND ge.expense_date >= :df";
@@ -59,9 +67,14 @@ try {
 
     $stmt = $pdo->prepare("
         SELECT ge.*,
-               TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name
+               TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name,
+               cat.name AS category_name, sub.name AS subcategory_name,
+               (SELECT COUNT(*) FROM general_expense_members gm WHERE gm.expense_id = ge.id) AS member_count,
+               (SELECT MAX(gm.amount) FROM general_expense_members gm WHERE gm.expense_id = ge.id) AS amount_each
           FROM general_expenses ge
           LEFT JOIN customers c ON ge.member_id = c.customer_id
+          LEFT JOIN general_expense_categories cat ON cat.id = ge.category_id
+          LEFT JOIN general_expense_categories sub ON sub.id = ge.subcategory_id
           $listWhere
          ORDER BY ge.created_at DESC
          LIMIT $start, $length
@@ -71,19 +84,20 @@ try {
 
     // Stats = total authorised expenses (approved OR paid; 'paid' is a substate
     // of approved). The user-driven list filter above still narrows by exact status.
-    $statSql = function (string $extra) use ($scopeWhere) {
-        return "SELECT COALESCE(SUM(ge.amount),0) FROM general_expenses ge WHERE ge.status IN ('approved','paid')$scopeWhere$extra";
+    $statSql = function (string $extra) use ($scopeWhere, $amountExpr) {
+        return "SELECT COALESCE(SUM($amountExpr),0) FROM general_expenses ge WHERE ge.status IN ('approved','paid')$scopeWhere$extra";
     };
+    $statParams = $params + ($member_id > 0 ? ['mid3' => $member_id, 'mid4' => $member_id] : []);
     $stats = $pdo->prepare($statSql(""));
-    $stats->execute($params);
+    $stats->execute($statParams);
     $totalExpenses = (float) $stats->fetchColumn();
 
     $monthStmt = $pdo->prepare($statSql(" AND MONTH(ge.expense_date) = MONTH(CURRENT_DATE) AND YEAR(ge.expense_date) = YEAR(CURRENT_DATE)"));
-    $monthStmt->execute($params);
+    $monthStmt->execute($statParams);
     $month = (float) $monthStmt->fetchColumn();
 
     $yearStmt = $pdo->prepare($statSql(" AND YEAR(ge.expense_date) = YEAR(CURRENT_DATE)"));
-    $yearStmt->execute($params);
+    $yearStmt->execute($statParams);
     $year = (float) $yearStmt->fetchColumn();
 
     echo json_encode([

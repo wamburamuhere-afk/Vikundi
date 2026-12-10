@@ -168,8 +168,11 @@ if (!function_exists('cs_standing')) {
      * status: 'ontrack' when nothing is expected (no fixed target), otherwise
      *         'ahead' when total >= expected, else 'behind'.
      */
-    function cs_standing(float $opening, float $newMoney, float $expected, float $assistance = 0.0): array
+    function cs_standing(float $opening, float $newMoney, float $expected, float $assistance = 0.0, float $deductions = 0.0): array
     {
+        // $deductions = Makato: approved expenses charged to the member (AGM, Uniform…,
+        // includes/expense_categories.php). They lower the balance like aid does, but
+        // not the standing: the member still paid their contributions.
         $total   = $opening + $newMoney;
         $surplus = $total - $expected;
         return [
@@ -178,7 +181,8 @@ if (!function_exists('cs_standing')) {
             'total'           => $total,
             'expected'        => $expected,
             'surplus_deficit' => $surplus,
-            'balance'         => $total - $assistance,
+            'balance'         => $total - $assistance - $deductions,
+            'deductions'      => $deductions,
             'status'          => $expected <= 0 ? 'ontrack' : ($surplus >= 0 ? 'ahead' : 'behind'),
         ];
     }

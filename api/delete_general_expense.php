@@ -18,6 +18,12 @@ try {
     $stmt->execute([$id]);
 
     if ($stmt->rowCount() > 0) {
+        // Its member charges (Makato) go with it. Pending/rejected only, so no balance had been cut.
+        try {
+            $pdo->prepare('DELETE FROM general_expense_members WHERE expense_id = ?')->execute([(int) $id]);
+        } catch (Throwable $e) {
+            // table not migrated yet: nothing to remove
+        }
         // ── Activity Log ──────────────────────────────────────────────────────
         require_once __DIR__ . '/../includes/activity_logger.php';
         $is_sw = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
