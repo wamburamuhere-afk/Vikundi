@@ -431,3 +431,70 @@ if (!function_exists('vk_portal_switch_url')) {
         return 'https://' . $base . '/groups';
     }
 }
+
+// ── The portal's app API (portal/src/api.php) ──────────────────────────────
+
+if (!function_exists('vk_portal_api_new_token')) {
+    /** A new opaque app token. Only its sha256 is stored (vk_portal_api_token_hash). */
+    function vk_portal_api_new_token(): string
+    {
+        return 'vkp_' . vk_portal_b64url(random_bytes(32));
+    }
+}
+
+if (!function_exists('vk_portal_api_token_hash')) {
+    function vk_portal_api_token_hash(string $token): string
+    {
+        return hash('sha256', $token);
+    }
+}
+
+if (!function_exists('vk_portal_api_session_expiry')) {
+    /**
+     * When an app sign-in ends if it is not used again: 30 days after its last
+     * use, but never more than 90 days after it was created.
+     */
+    function vk_portal_api_session_expiry(int $createdAt, int $now): int
+    {
+        return min($now + 30 * 86400, $createdAt + 90 * 86400);
+    }
+}
+
+if (!function_exists('vk_portal_api_lang')) {
+    /** The API's language: 'sw' when asked for (body "lang" or Accept-Language), else 'en'. */
+    function vk_portal_api_lang(?string $bodyLang, ?string $acceptLanguage): string
+    {
+        $pick = strtolower(trim((string) $bodyLang));
+        if ($pick === 'sw' || $pick === 'en') {
+            return $pick;
+        }
+        return preg_match('/^\s*sw\b/i', (string) $acceptLanguage) ? 'sw' : 'en';
+    }
+}
+
+if (!function_exists('vk_portal_group_base_url')) {
+    /**
+     * The group's API address for the app, e.g. https://ukuu.vikundi.bjptechnologies.co.tz/api/v1.
+     * $groupUrlFormat (local testing only) is a sprintf format with %s for the subdomain.
+     */
+    function vk_portal_group_base_url(string $subdomain, string $baseDomain, string $groupUrlFormat = ''): string
+    {
+        $site = $groupUrlFormat !== '' ? sprintf($groupUrlFormat, $subdomain) : 'https://' . $subdomain . '.' . $baseDomain . '/';
+        return rtrim($site, '/') . '/api/v1';
+    }
+}
+
+if (!function_exists('vk_portal_api_group')) {
+    /** One entry of "my groups" for the app, from a my_groups() row. */
+    function vk_portal_api_group(array $row, string $baseDomain, string $groupUrlFormat = ''): array
+    {
+        return [
+            'tenant_id'   => (int) $row['tenant_id'],
+            'subdomain'   => (string) $row['subdomain'],
+            'group_name'  => (string) $row['group_name'],
+            'member_name' => (string) $row['name'],
+            'role'        => (string) $row['role'],
+            'base_url'    => vk_portal_group_base_url((string) $row['subdomain'], $baseDomain, $groupUrlFormat),
+        ];
+    }
+}

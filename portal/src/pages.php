@@ -16,14 +16,13 @@ function page_phone(): void
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $phone = vk_portal_phone($_POST['phone'] ?? '');
         if (ip_count('phone_lookup', 15) >= 30) {
-            $err = t('Majaribio mengi mno. Subiri dakika 15.', 'Too many tries. Please wait 15 minutes.');
+            $err = portal_message('too_many_tries');
         } elseif ($phone === '') {
-            $err = t('Weka namba ya simu sahihi, mfano 0712 345 678.', 'Enter a valid phone number, e.g. 0712 345 678.');
+            $err = portal_message('invalid_phone');
         } else {
             audit($phone, 'phone_lookup');
             if (!my_groups($phone)) {
-                $err = t('Namba hii haipo kwenye kikundi chochote kinachotumia huduma hii bado. Tumia anwani ya kikundi chako, au wasiliana na viongozi wako.',
-                         'This number is not in any group using this service yet. Use your group\'s own address, or contact your leaders.');
+                $err = portal_message('not_in_any_group');
             } else {
                 $_SESSION['phone'] = $phone;
                 unset($_SESSION['code_ok_at']);
@@ -31,10 +30,11 @@ function page_phone(): void
                     redirect('/password');
                 }
                 $_SESSION['purpose'] = 'setup';
-                $err = send_code($phone, 'setup');
-                if ($err === null) {
+                $why = send_code($phone, 'setup');
+                if ($why === null) {
                     redirect('/code');
                 }
+                $err = portal_message($why);
             }
         }
     }
@@ -69,13 +69,14 @@ function page_password(): void
     $err = null;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (ip_count('login_failed', 15) >= 20) {
-            $err = t('Majaribio mengi mno. Subiri dakika 15.', 'Too many tries. Please wait 15 minutes.');
+            $err = portal_message('too_many_tries');
         } else {
-            [$id, $err] = check_password($phone, (string) ($_POST['password'] ?? ''));
+            [$id, $why, $n] = check_password($phone, (string) ($_POST['password'] ?? ''));
             if ($id !== null) {
                 portal_sign_in($id);
                 redirect('/groups');
             }
+            $err = portal_message($why, $n);
         }
     }
     layout(t('Nenosiri', 'Password'), static function () use ($err, $phone): void { ?>
@@ -101,9 +102,9 @@ function page_forgot(): void
     $phone = pending_phone();
     $_SESSION['purpose'] = 'reset';
     unset($_SESSION['code_ok_at']);
-    $err = send_code($phone, 'reset');
-    if ($err !== null) {
-        flash($err);
+    $why = send_code($phone, 'reset');
+    if ($why !== null) {
+        flash(portal_message($why));
         redirect('/password');
     }
     redirect('/code');
@@ -120,14 +121,16 @@ function page_code(): void
     $info = null;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($_POST['do'] ?? '') === 'resend') {
-            $err = send_code($phone, $purpose);
-            $info = $err === null ? t('Tumetuma namba mpya.', 'We sent a new code.') : null;
+            $why = send_code($phone, $purpose);
+            $err = $why === null ? null : portal_message($why);
+            $info = $why === null ? t('Tumetuma namba mpya.', 'We sent a new code.') : null;
         } else {
-            $err = check_code($phone, $purpose, (string) ($_POST['code'] ?? ''));
-            if ($err === null) {
+            $why = check_code($phone, $purpose, (string) ($_POST['code'] ?? ''));
+            if ($why === null) {
                 $_SESSION['code_ok_at'] = time();
                 redirect('/set-password');
             }
+            $err = portal_message($why);
         }
     }
     layout(t('Namba ya uthibitisho', 'Verification code'), static function () use ($err, $info, $phone): void { ?>
@@ -154,7 +157,7 @@ function page_set_password(): void
     $phone = pending_phone();
     if (time() - (int) ($_SESSION['code_ok_at'] ?? 0) > 900) {
         unset($_SESSION['code_ok_at']);
-        flash(t('Muda umeisha. Anza tena.', 'That took too long. Please start again.'));
+        flash(portal_message('setup_expired'));
         redirect('/');
     }
     $err = null;
@@ -216,7 +219,7 @@ function page_open(): void
             $key = private_key();
             if ($key === '') {
                 error_log('Vikundi portal: private key missing or unreadable.');
-                flash(t('Samahani, hatukuweza kufungua kikundi sasa. Jaribu tena baadaye.', 'Sorry, the group could not be opened right now. Please try later.'));
+                flash(portal_message('open_failed'));
                 redirect('/groups');
             }
             audit($me['phone'], 'open_group', $g['subdomain']);
@@ -224,7 +227,7 @@ function page_open(): void
         }
     }
     audit($me['phone'], 'open_refused', (string) $tid);
-    flash(t('Kikundi hicho hakipatikani kwa namba yako.', 'That group is not available for your number.'));
+    flash(portal_message('group_not_available'));
     redirect('/groups');
 }
 

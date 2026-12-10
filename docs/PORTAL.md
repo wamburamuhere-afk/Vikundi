@@ -19,7 +19,8 @@ Confirmed by UKUU's boss on 2026-12-10. People in several groups (71 are in both
 
 1. **Directory + group-side ticket check** — nothing visible to users. Live 2026-12-10.
 2. **Portal site** at `vikundi.bjptechnologies.co.tz` + per-group access (the test site moved to `test.vikundi.bjptechnologies.co.tz` on 2026-12-10). Live 2026-12-10.
-3. **"Badili kikundi"** in the user menu of every group, shown only to people who came in through the portal (`$_SESSION['via_portal']`); it opens the portal's "Vikundi Vyangu" (`vk_portal_switch_url()`, the host without the group's prefix). The group stays logged in. No server steps. Still to do: a member guide. Later: the mobile app.
+3. **"Badili kikundi"** in the user menu of every group, shown only to people who came in through the portal (`$_SESSION['via_portal']`); it opens the portal's "Vikundi Vyangu" (`vk_portal_switch_url()`, the host without the group's prefix). The group stays logged in. No server steps. Live 2026-12-10.
+4. **The app API** (`portal/src/api.php`, reference `docs/PORTAL_APP_API.md`): the same sign-in for the mobile app under `https://vikundi.bjptechnologies.co.tz/api/v1` (phone → password or SMS code → portal token → "my groups" → one-time ticket), and on every group `POST /api/v1/auth/portal`, which turns the ticket into that group's normal app tokens. App sign-ins live in `portal_api_tokens` (sha256 only; 30 days idle, 90 days at most; revoked by logout or a new password). Server step: `sudo mysql -u root -p vikundi_control < database/control/add_portal_api.sql`.
 
 ## Server steps for Release 2 (after it is deployed)
 
