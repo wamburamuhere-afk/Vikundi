@@ -14,6 +14,10 @@
  *   spouse, father, mother   full names, or empty
  *   children       names separated by " | "
  *   note           anything a person still has to check (kept in the report)
+ *
+ * Optional column (may be left out of the header):
+ *   joined         the date the member joined, YYYY-MM-DD (the member record's join date);
+ *                  empty or absent = the day of the import
  */
 
 if (!function_exists('vk_import_columns')) {
@@ -21,6 +25,35 @@ if (!function_exists('vk_import_columns')) {
     {
         return ['source_ref', 'first_name', 'middle_name', 'last_name', 'phone', 'gender', 'member_number',
                 'role', 'title', 'spouse', 'father', 'mother', 'children', 'note'];
+    }
+}
+
+if (!function_exists('vk_import_optional_columns')) {
+    /** Columns a CSV may have but does not need. */
+    function vk_import_optional_columns(): array
+    {
+        return ['joined'];
+    }
+}
+
+if (!function_exists('vk_import_readable_password')) {
+    /**
+     * A first password a member can read off paper or an SMS and type on a phone:
+     * 4 letters + 4 digits, without look-alikes (no i, l, o, 0, 1). Random_int, so
+     * not guessable; the member changes it after signing in.
+     */
+    function vk_import_readable_password(): string
+    {
+        $letters = 'abcdefghjkmnpqrstuvwxyz';
+        $digits = '23456789';
+        $pw = '';
+        for ($i = 0; $i < 4; $i++) {
+            $pw .= $letters[random_int(0, strlen($letters) - 1)];
+        }
+        for ($i = 0; $i < 4; $i++) {
+            $pw .= $digits[random_int(0, strlen($digits) - 1)];
+        }
+        return $pw;
     }
 }
 
@@ -79,7 +112,7 @@ if (!function_exists('vk_import_row')) {
     {
         $header = array_map(static fn($h) => strtolower(trim((string) $h, " \t\n\r\0\x0B\xEF\xBB\xBF")), $header);
         $r = [];
-        foreach (vk_import_columns() as $col) {
+        foreach (array_merge(vk_import_columns(), vk_import_optional_columns()) as $col) {
             $i = array_search($col, $header, true);
             $r[$col] = trim(preg_replace('/\s+/u', ' ', (string) ($i === false ? '' : ($cells[$i] ?? ''))));
         }
@@ -104,6 +137,12 @@ if (!function_exists('vk_import_row')) {
         }
         if (mb_strlen($r['member_number']) > 50) {
             $errors[] = 'member_number is longer than 50 characters';
+        }
+        if ($r['joined'] !== '') {
+            $d = DateTime::createFromFormat('!Y-m-d', $r['joined']);
+            if (!$d || $d->format('Y-m-d') !== $r['joined'] || $r['joined'] < '2000-01-01' || $r['joined'] > date('Y-m-d', strtotime('+1 day'))) {
+                $errors[] = "joined '{$r['joined']}' must be a real past date, YYYY-MM-DD";
+            }
         }
         return [$r, $errors];
     }
