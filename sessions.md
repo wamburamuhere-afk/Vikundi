@@ -4,6 +4,29 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Other Expenses categories (AGM, Uniform) and Makato charged to many members
+
+**Branch:** `feat/expense-categories-makato`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** UKUU's boss: an AGM (and uniforms) are paid by the group but come out of each member's account; they should be recorded under Other Expenses for many members at once, show in the Financial Ledger and reduce each member's balance. Uniform has sub-categories T-Shirt and Shirt; leaders can add their own categories.
+
+**What changed:**
+- `includes/expense_categories.php` (new): categories (one level of sub-categories, "charged to members" switch), member-id/amount cleaning, `vk_gec_pick()`, `vk_member_deductions()`, `vk_member_deduction_lines()`, table setup + seed (AGM; Uniform → T-Shirt, Shirt — seeded only when the table is first created).
+- `database/add_general_expense_categories.php` (new, in migrate.php): `general_expense_categories`, `general_expense_members`, `general_expenses.category_id/subcategory_id`.
+- `api/add_general_expense.php`: category/sub-category; a "charged to members" category takes many members (`member_ids` as one comma field, so 400+ members never hit max_input_vars) and one amount EACH; expense amount = total; one record, one approval flow.
+- `api/update_general_expense.php`: for such an expense the edited amount is per member (lines + total updated). `api/delete_general_expense.php`: removes its member lines. `api/get_general_expenses.php`: category, member count, amount each; member filter includes shared expenses and counts only that member's share.
+- `api/manage_expense_categories.php` (new, routed): list/add/rename/switch off/"charged to members"; edit permission on `expenses`, CSRF, audit-logged. UI: "Aina za Matumizi" button on Other Expenses.
+- `general_expenses.php`: category + sub-category selects, member picker (search, select all, count, total line); list shows "N wanachama × amount" + category. `general_expense_view.php`: category and the members-charged table.
+- Financial Ledger (web + `includes/api_financial_ledger.php`): the AGM column is now **Makato** (approved/paid charges in the range); `cs_standing()` takes `$deductions`: balance = total − aid − Makato; standing/surplus unchanged. 'agm' contributions no longer add to the total (confirmed with the boss). API keeps `agm_paid` (= deductions) for old app builds and adds `deductions`.
+- Member statement: Makato in the summary plus a Makato table.
+
+**Not changed:** old single-member "charge to a member" expenses stay labels only (no balance change); mobile `api/v1/expenses_create` unchanged.
+
+**Tests:** `ExpenseCategoriesTest` (12), `FinancialLedgerApiTest` updated; full suite green (2945). Local server: AGM for 3 members × 20,000 → 60,000 pending; edit to 25,000 each → 75,000; approve → ledger/API Makato 25,000 each and balances down; statement + view page show it; manager add/rename/duplicate/off/sub-category checked; inline JS `node --check` OK; local data restored.
+
+---
+
 ## Session — 2026-12-10 — Meeting: list of who attended; attendance posts only the ticks
 
 **Branch:** `feat/meeting-attendees-list`

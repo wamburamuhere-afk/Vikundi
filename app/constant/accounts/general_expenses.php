@@ -53,6 +53,10 @@ $upload_max_mb = max(1, (int) floor($upload_max_bytes / 1048576));
 $valid_statuses = ['pending', 'reviewed', 'approved', 'rejected'];
 $preselect_status = (isset($_GET['status']) && in_array($_GET['status'], $valid_statuses, true)) ? $_GET['status'] : '';
 
+// Categories (AGM, Uniform → T-Shirt/Shirt, leaders' own): includes/expense_categories.php.
+require_once __DIR__ . '/../../../includes/expense_categories.php';
+$expense_cat_tree = vk_gec_tree(vk_gec_all($pdo));
+
 // Members for the "charge to a member" picker and the member filter.
 $members_list = $pdo->query("
     SELECT customer_id, TRIM(CONCAT_WS(' ', first_name, middle_name, last_name)) AS name
@@ -82,6 +86,11 @@ $members_list = $pdo->query("
                             <a href="<?= getUrl('expenses') ?>" class="btn btn-outline-primary rounded-pill px-3 px-md-4 shadow-sm text-dark fw-bold border-0 btn-sm btn-md-base">
                                 <i class="bi bi-arrow-left me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Rambirambi' : 'Condolences' ?>
                             </a>
+                            <?php if ($can_edit_expense): ?>
+                            <button type="button" class="btn btn-outline-primary rounded-pill px-3 px-md-4 shadow-sm text-dark fw-bold border-0 btn-sm btn-md-base" onclick="openCategoryManager()">
+                                <i class="bi bi-tags me-2"></i> <?= $is_sw ? 'Aina za Matumizi' : 'Categories' ?>
+                            </button>
+                            <?php endif; ?>
                             <button type="button" class="btn btn-primary d-flex align-items-center rounded-pill px-3 px-md-4 shadow-sm btn-sm btn-md-base" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
                                 <i class="bi bi-plus-lg me-2"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Rekodi Matumizi' : 'Add Expense' ?>
                             </button>
@@ -285,15 +294,57 @@ $members_list = $pdo->query("
                             <input type="date" class="form-control shadow-sm border-0" name="expense_date" value="<?= date('Y-m-d') ?>" required>
                         </div>
                         <div class="col-md-6 mb-3">
-                            <label class="form-label small fw-bold text-dark"><?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Kiasi' : 'Amount' ?> <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-bold text-dark" id="amountLabel"><?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'Kiasi' : 'Amount' ?> <span class="text-danger">*</span></label>
                             <div class="input-group shadow-sm">
                                 <span class="input-group-text border-0 bg-white">TZS</span>
-                                <input type="number" class="form-control border-0" name="amount" step="0.01" min="0" required placeholder="0.00">
+                                <input type="number" class="form-control border-0" name="amount" id="expenseAmount" step="0.01" min="0" required placeholder="0.00">
                             </div>
+                            <small class="text-muted d-none" id="chargeTotal"></small>
                         </div>
-                        
+
+                        <!-- Category (optional). One "charged to members" (e.g. AGM, Uniform) takes many
+                             members, one amount each, and cuts each member's balance once approved (Makato). -->
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label small fw-bold text-dark"><i class="bi bi-tags me-1"></i><?= $is_sw ? 'Aina ya Matumizi' : 'Category' ?></label>
+                            <select class="form-select shadow-sm border-0" name="category_id" id="expenseCategory">
+                                <option value="" data-charge="0" data-children="[]"><?= $is_sw ? '— Matumizi ya kawaida (bila aina) —' : '— General (no category) —' ?></option>
+                                <?php foreach ($expense_cat_tree as $c): ?>
+                                <option value="<?= (int) $c['id'] ?>" data-charge="<?= (int) $c['charge_member'] ?>" data-children="<?= htmlspecialchars(json_encode($c['children'])) ?>"><?= htmlspecialchars($c['name']) ?><?= $c['charge_member'] ? ($is_sw ? ' (inakatwa kwa mwanachama)' : ' (charged to members)') : '' ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3 d-none" id="subcategoryWrap">
+                            <label class="form-label small fw-bold text-dark"><?= $is_sw ? 'Kipengele' : 'Sub-category' ?> <span class="text-danger">*</span></label>
+                            <select class="form-select shadow-sm border-0" name="subcategory_id" id="expenseSubcategory"></select>
+                        </div>
+
+                        <!-- Members charged (category "charged to members"): search, tick, or select all. -->
+                        <div class="col-12 mb-3 d-none" id="chargeMembersWrap">
+                            <label class="form-label small fw-bold text-dark d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-people me-1"></i><?= $is_sw ? 'Wanachama wanaokatwa' : 'Members charged' ?> <span class="text-danger">*</span></span>
+                                <span class="badge bg-primary rounded-pill" id="chargeCount">0</span>
+                            </label>
+                            <div class="input-group input-group-sm mb-2">
+                                <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                                <input type="search" class="form-control" id="chargeSearch" autocomplete="off" placeholder="<?= $is_sw ? 'Tafuta jina...' : 'Search name...' ?>">
+                                <button type="button" class="btn btn-outline-primary" id="chargeAll"><?= $is_sw ? 'Chagua wote' : 'Select all' ?></button>
+                                <button type="button" class="btn btn-outline-secondary" id="chargeNone"><?= $is_sw ? 'Ondoa wote' : 'Clear' ?></button>
+                            </div>
+                            <div class="bg-white border rounded-3 px-2" style="max-height:240px;overflow-y:auto;" id="chargeList">
+                                <?php foreach ($members_list as $m): $nm = $m['name'] !== '' ? $m['name'] : ('Member #' . $m['customer_id']); ?>
+                                <div class="form-check py-1 border-bottom charge-row" data-name="<?= htmlspecialchars(mb_strtolower($nm)) ?>">
+                                    <input class="form-check-input charge-box" type="checkbox" value="<?= (int) $m['customer_id'] ?>" id="chg<?= (int) $m['customer_id'] ?>">
+                                    <label class="form-check-label small" for="chg<?= (int) $m['customer_id'] ?>"><?= htmlspecialchars($nm) ?></label>
+                                </div>
+                                <?php endforeach; ?>
+                            </div>
+                            <!-- Sent as one field (ids joined), so a big group never hits PHP's field limit. -->
+                            <input type="hidden" name="member_ids" id="chargeIds">
+                            <small class="text-muted"><?= $is_sw ? '"Chagua wote" huchagua wanaolingana na utafutaji. Kila mmoja atakatwa kiasi hicho baada ya matumizi kuidhinishwa.' : '"Select all" picks those matching the search. Each is charged this amount once the expense is approved.' ?></small>
+                        </div>
+
                         <!-- Charge to a specific member (optional) -->
-                        <div class="col-12 mb-3">
+                        <div class="col-12 mb-3" id="singleMemberWrap">
                             <label class="form-label small fw-bold text-dark"><i class="bi bi-person me-1"></i><?= $is_sw ? 'Mgharimie Mwanachama (si lazima)' : 'Charge to a Member (optional)' ?></label>
                             <select class="form-select shadow-sm border-0" name="member_id" id="expenseMemberSelect" data-placeholder="<?= $is_sw ? 'Acha wazi kwa matumizi ya kikundi' : 'Leave blank for a whole-organization expense' ?>">
                                 <option value=""><?= $is_sw ? '— Matumizi ya Kikundi (Jumla) —' : '— Whole organization (General) —' ?></option>
@@ -452,8 +503,56 @@ $(document).ready(function() {
     });
 
     const FILE_MAX = <?= (int) $upload_max_bytes ?>, FILE_MAX_MB = <?= (int) $upload_max_mb ?>, POST_MAX = <?= (int) $post_max_bytes ?>, POST_MAX_MB = <?= (int) $post_max_mb ?>;
+    // ── Category / sub-category / members charged (Makato) ─────────────────
+    function chargeMode() { return $('#expenseCategory option:selected').data('charge') == 1; }
+    function updateChargeTotal() {
+        const n = $('.charge-box:checked').length;
+        $('#chargeCount').text(n);
+        const each = parseFloat($('#expenseAmount').val()) || 0;
+        if (chargeMode()) {
+            $('#chargeTotal').removeClass('d-none').text((isSw ? 'Jumla: ' : 'Total: ') + n + ' × ' + each.toLocaleString() + ' = TSh ' + (n * each).toLocaleString());
+        } else {
+            $('#chargeTotal').addClass('d-none');
+        }
+    }
+    function applyCategory() {
+        const $opt = $('#expenseCategory option:selected');
+        let kids = $opt.data('children') || [];
+        if (typeof kids === 'string') { try { kids = JSON.parse(kids); } catch (e) { kids = []; } }
+        const $sub = $('#expenseSubcategory').empty();
+        if (kids.length) {
+            $sub.append($('<option>', { value: '', text: isSw ? '— Chagua —' : '— Choose —' }));
+            kids.forEach(k => $sub.append($('<option>', { value: k.id, text: k.name })));
+            $('#subcategoryWrap').removeClass('d-none');
+        } else {
+            $('#subcategoryWrap').addClass('d-none');
+        }
+        const charge = chargeMode();
+        $('#chargeMembersWrap').toggleClass('d-none', !charge);
+        $('#singleMemberWrap').toggleClass('d-none', charge);
+        $('#amountLabel').html((charge ? (isSw ? 'Kiasi kwa kila mwanachama' : 'Amount per member') : (isSw ? 'Kiasi' : 'Amount')) + ' <span class="text-danger">*</span>');
+        updateChargeTotal();
+    }
+    $('#expenseCategory').on('change', applyCategory);
+    $('#expenseAmount').on('input', updateChargeTotal);
+    $(document).on('change', '.charge-box', updateChargeTotal);
+    $('#chargeSearch').on('input', function () {
+        const q = $(this).val().trim().toLowerCase();
+        $('.charge-row').each(function () { $(this).toggleClass('d-none', q !== '' && !String($(this).data('name')).includes(q)); });
+    });
+    $('#chargeAll').on('click', function () { $('.charge-row:not(.d-none) .charge-box').prop('checked', true); updateChargeTotal(); });
+    $('#chargeNone').on('click', function () { $('.charge-box').prop('checked', false); updateChargeTotal(); });
+
     $('#addExpenseForm').on('submit', function(e) {
         e.preventDefault();
+        if (chargeMode()) {
+            const ids = $('.charge-box:checked').map(function () { return this.value; }).get();
+            if (!ids.length) { Swal.fire('Error', isSw ? 'Chagua angalau mwanachama mmoja.' : 'Pick at least one member.', 'error'); return; }
+            if ($('#expenseSubcategory option').length && !$('#expenseSubcategory').val()) { Swal.fire('Error', isSw ? 'Chagua kipengele.' : 'Pick a sub-category.', 'error'); return; }
+            $('#chargeIds').val(ids.join(','));
+        } else {
+            $('#chargeIds').val('');
+        }
         // Guard against the server's upload limits so a too-big file gives a
         // clear message instead of a silent drop (PHP empties $_POST when exceeded).
         let _tot = 0, _big = [];
@@ -482,6 +581,8 @@ $(document).ready(function() {
                     // Reset Form
                     $('#addExpenseForm')[0].reset();
                     $('#expenseMemberSelect').val('').trigger('change');
+                    $('.charge-box').prop('checked', false); $('#chargeSearch').val('').trigger('input');
+                    applyCategory();
                     $('#attachments_wrapper').html(`
                         <div class="attachment-row row g-2 mb-2 bg-white p-2 rounded-3 border-dashed">
                             <div class="col-md-5">
@@ -524,10 +625,15 @@ function getStatusBadgeClass(s) {
 // "Charged To": a specific member (badge) or the whole organisation.
 function renderChargedTo(r) {
     var name = (r.member_name || '').trim();
+    var cat = r.category_name ? '<div class="small text-primary"><i class="bi bi-tag me-1"></i>' + vkEscape(r.category_name + (r.subcategory_name ? ' › ' + r.subcategory_name : '')) + '</div>' : '';
+    if (parseInt(r.member_count) > 0) {
+        return '<span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill px-2"><i class="bi bi-people-fill me-1"></i>'
+             + r.member_count + (isSw ? ' wanachama × ' : ' members × ') + formatCurrency(r.amount_each || 0) + '</span>' + cat;
+    }
     if (r.member_id && name) {
         return '<span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2"><i class="bi bi-person-fill me-1"></i>' + vkEscape(name) + '</span>';
     }
-    return '<span class="text-muted"><i class="bi bi-people me-1"></i>' + (isSw ? 'Kikundi (Jumla)' : 'Organization') + '</span>';
+    return '<span class="text-muted"><i class="bi bi-people me-1"></i>' + (isSw ? 'Kikundi (Jumla)' : 'Organization') + '</span>' + cat;
 }
 function _geListPost(url, id, msg) {
     Swal.fire({ title: msg, didOpen: () => Swal.showLoading() });
@@ -538,12 +644,81 @@ function _geListPost(url, id, msg) {
         } else { Swal.fire('Error', r.message, 'error'); }
     }, 'json').fail(() => Swal.fire('Error', 'Server error', 'error'));
 }
+// ── Categories manager (leaders): add, rename, switch off, "charged to members" ──
+const GEC_URL = '<?= getUrl("api/manage_expense_categories") ?>';
+function gecPost(data) {
+    return $.post(GEC_URL, data, null, 'json').then(r => {
+        if (!r.success) { Swal.showValidationMessage(r.message); return null; }
+        return r.data;
+    }, () => { Swal.showValidationMessage('Server error'); return null; });
+}
+function gecRender(tree) {
+    const esc = vkEscape;
+    let h = '<div class="text-start small" style="max-height:55vh;overflow-y:auto;">';
+    if (!tree.length) h += '<p class="text-muted">' + (isSw ? 'Hakuna aina bado.' : 'No categories yet.') + '</p>';
+    tree.forEach(c => {
+        const off = c.status !== 'active';
+        h += '<div class="border rounded-3 p-2 mb-2' + (off ? ' bg-light text-muted' : '') + '">'
+           + '<div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">'
+           + '<strong>' + esc(c.name) + (off ? ' <span class="badge bg-secondary">' + (isSw ? 'Imezimwa' : 'Off') + '</span>' : '') + '</strong>'
+           + '<div class="btn-group btn-group-sm">'
+           + '<button type="button" class="btn btn-outline-secondary" onclick="gecRename(' + c.id + ',' + esc(JSON.stringify(c.name)).replace(/"/g, '&quot;') + ')" title="' + (isSw ? 'Badilisha jina' : 'Rename') + '"><i class="bi bi-pencil"></i></button>'
+           + '<button type="button" class="btn btn-outline-' + (off ? 'success' : 'danger') + '" onclick="gecDo({action:\'toggle\',id:' + c.id + '})">' + (off ? (isSw ? 'Washa' : 'On') : (isSw ? 'Zima' : 'Off')) + '</button>'
+           + '<button type="button" class="btn btn-outline-primary" onclick="gecAddSub(' + c.id + ')" title="' + (isSw ? 'Ongeza kipengele' : 'Add sub-category') + '"><i class="bi bi-plus"></i></button>'
+           + '</div></div>'
+           + '<div class="form-check form-switch mt-1"><input class="form-check-input" type="checkbox" id="gecCharge' + c.id + '"' + (c.charge_member == 1 ? ' checked' : '')
+           + ' onchange="gecDo({action:\'charge\',id:' + c.id + ',charge_member:this.checked?1:0})"><label class="form-check-label" for="gecCharge' + c.id + '">'
+           + (isSw ? 'Inakatwa kwa mwanachama (Makato)' : 'Charged to members (Makato)') + '</label></div>';
+        (c.children || []).forEach(k => {
+            const koff = k.status !== 'active';
+            h += '<div class="d-flex justify-content-between align-items-center ms-3 py-1 border-top' + (koff ? ' text-muted' : '') + '">'
+               + '<span>› ' + esc(k.name) + (koff ? ' <span class="badge bg-secondary">' + (isSw ? 'Imezimwa' : 'Off') + '</span>' : '') + '</span>'
+               + '<div class="btn-group btn-group-sm">'
+               + '<button type="button" class="btn btn-outline-secondary" onclick="gecRename(' + k.id + ',' + esc(JSON.stringify(k.name)).replace(/"/g, '&quot;') + ')"><i class="bi bi-pencil"></i></button>'
+               + '<button type="button" class="btn btn-outline-' + (koff ? 'success' : 'danger') + '" onclick="gecDo({action:\'toggle\',id:' + k.id + '})">' + (koff ? (isSw ? 'Washa' : 'On') : (isSw ? 'Zima' : 'Off')) + '</button>'
+               + '</div></div>';
+        });
+        h += '</div>';
+    });
+    h += '</div><hr><div class="text-start small"><label class="fw-bold mb-1">' + (isSw ? 'Ongeza aina mpya' : 'Add a new category') + '</label>'
+       + '<input id="gecNewName" class="form-control form-control-sm mb-1" maxlength="80" placeholder="' + (isSw ? 'mf. Sherehe' : 'e.g. Party') + '">'
+       + '<div class="form-check"><input class="form-check-input" type="checkbox" id="gecNewCharge"><label class="form-check-label" for="gecNewCharge">'
+       + (isSw ? 'Inakatwa kwa mwanachama (Makato)' : 'Charged to members (Makato)') + '</label></div>'
+       + '<button type="button" class="btn btn-primary btn-sm mt-1" onclick="gecDo({action:\'add\',name:$(\'#gecNewName\').val(),charge_member:$(\'#gecNewCharge\').is(\':checked\')?1:0})">'
+       + '<i class="bi bi-plus-lg me-1"></i>' + (isSw ? 'Ongeza' : 'Add') + '</button></div>';
+    return h;
+}
+let gecChanged = false;
+function gecShow(tree) {
+    Swal.fire({
+        title: isSw ? 'Aina za Matumizi' : 'Expense Categories',
+        html: gecRender(tree), width: 640, showConfirmButton: true,
+        confirmButtonText: isSw ? 'Funga' : 'Close'
+    }).then(() => { if (gecChanged) location.reload(); });
+}
+function openCategoryManager() {
+    $.post(GEC_URL, { action: 'list' }, r => { if (r.success) gecShow(r.data); else Swal.fire('Error', r.message, 'error'); }, 'json')
+     .fail(() => Swal.fire('Error', 'Server error', 'error'));
+}
+function gecDo(data) {
+    Swal.resetValidationMessage();
+    gecPost(data).then(tree => { if (tree) { gecChanged = true; Swal.update({ html: gecRender(tree) }); } });
+}
+function gecRename(id, current) {
+    const n = prompt(isSw ? 'Jina jipya:' : 'New name:', current);
+    if (n !== null && n.trim() !== '' && n !== current) gecDo({ action: 'rename', id: id, name: n });
+}
+function gecAddSub(parentId) {
+    const n = prompt(isSw ? 'Jina la kipengele (mf. Kofia):' : 'Sub-category name (e.g. Cap):', '');
+    if (n !== null && n.trim() !== '') gecDo({ action: 'add', parent_id: parentId, name: n });
+}
 function editGeneralExpense(id) {
     const r = $('#expensesTable').DataTable().rows().data().toArray().find(x => parseInt(x.id) === id);
     if (!r) return;
     vkEditExpense({
         url: '<?= getUrl("api/update_general_expense") ?>', id: id, isSw: isSw, descRequired: true,
-        date: r.expense_date, amount: r.amount, description: r.description,
+        // Charged to members: the amount edited is the amount per member.
+        date: r.expense_date, amount: parseInt(r.member_count) > 0 ? r.amount_each : r.amount, description: r.description,
         onDone: () => $('#expensesTable').DataTable().ajax.reload(null, false)
     });
 }

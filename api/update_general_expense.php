@@ -44,9 +44,24 @@ try {
     if (!vk_expense_editable($row['status'])) {
         throw new Exception($is_sw ? 'Inaweza kuhaririwa ikiwa bado inasubiri (Pending) tu.' : 'Only a Pending record can be edited.');
     }
+    // An expense charged to members (Makato): the amount sent is per member; every
+    // member's line takes it and the expense total is amount × members.
+    $lines = 0;
+    try {
+        $c = $pdo->prepare('SELECT COUNT(*) FROM general_expense_members WHERE expense_id = ?');
+        $c->execute([$id]);
+        $lines = (int) $c->fetchColumn();
+    } catch (Throwable $e) {
+        $lines = 0; // table not migrated yet
+    }
+    $total = $lines > 0 ? round($values['amount'] * $lines, 2) : $values['amount'];
     // Guarded by the status too, so a record reviewed meanwhile is not changed.
     $pdo->prepare("UPDATE general_expenses SET expense_date = ?, amount = ?, description = ? WHERE id = ? AND status = 'pending'")
-        ->execute([$values['expense_date'], $values['amount'], $values['description'], $id]);
+        ->execute([$values['expense_date'], $total, $values['description'], $id]);
+    if ($lines > 0) {
+        $pdo->prepare('UPDATE general_expense_members SET amount = ? WHERE expense_id = ?')->execute([$values['amount'], $id]);
+        $values['amount'] = $total; // for the audit line
+    }
     logUpdate('Expenses', 'General expense #' . $id . ': TSh ' . number_format((float) $row['amount'], 0) . ' → TSh ' . number_format($values['amount'], 0), 'GEXP#' . $id);
     $pdo->commit();
 

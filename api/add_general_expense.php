@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/require_csrf.php';  // valid CSRF token
 require_once __DIR__ . '/../core/permissions.php';
 require_once __DIR__ . '/../includes/expense_helpers.php';
 require_once __DIR__ . '/../includes/upload_guard.php';
+require_once __DIR__ . '/../includes/expense_categories.php'; // categories + expenses charged to members (Makato)
 global $pdo;
 
 header('Content-Type: application/json');
@@ -25,15 +26,45 @@ if (vk_post_exceeded_limit()) {
     exit();
 }
 
+$is_sw = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
 $expense_date = $_POST['expense_date'] ?? date('Y-m-d');
-$description = $_POST['description'] ?? '';
+$description = trim((string) ($_POST['description'] ?? ''));
 $amount = $_POST['amount'] ?? 0;
 $user_id = $_SESSION['user_id'] ?? 0;
-// Optional: charge this expense to one particular member. Empty = whole-org.
+// Optional: charge this expense to one particular member (old single-member label). Empty = whole-org.
 $member_id = vk_expense_member_id($_POST['member_id'] ?? null);
 
 try {
-    if (empty($description) || empty($amount)) {
+    // Category (optional). A category "charged to members" takes many members and one
+    // amount EACH; the expense's amount is then the total, and each member's balance
+    // goes down by their amount once the expense is approved (Makato).
+    [$pick, $why] = vk_gec_pick(vk_gec_all($pdo), $_POST['category_id'] ?? 0, $_POST['subcategory_id'] ?? 0);
+    if ($why !== null) {
+        throw new Exception(vk_gec_message($why, $is_sw));
+    }
+    $chargeIds = [];
+    $amountEach = null;
+    if ($pick['charge_member']) {
+        $chargeIds = vk_gec_member_ids($_POST['member_ids'] ?? []);
+        if ($chargeIds === null) {
+            throw new Exception(vk_gec_message('members', $is_sw));
+        }
+        // Only real, current members; anything else is refused rather than dropped silently.
+        $in = implode(',', array_fill(0, count($chargeIds), '?'));
+        $chk = $pdo->prepare("SELECT customer_id FROM customers WHERE customer_id IN ($in) AND (status IS NULL OR status <> 'deleted')");
+        $chk->execute($chargeIds);
+        $found = array_map('intval', $chk->fetchAll(PDO::FETCH_COLUMN));
+        if (count($found) !== count($chargeIds)) {
+            throw new Exception($is_sw ? 'Baadhi ya wanachama waliochaguliwa hawapo. Pakia ukurasa upya.' : 'Some selected members no longer exist. Reload the page.');
+        }
+        $amountEach = vk_gec_amount($amount);
+        if ($amountEach === null) {
+            throw new Exception(vk_gec_message('amount', $is_sw));
+        }
+        $amount = round($amountEach * count($chargeIds), 2);
+        $member_id = null; // the members are in general_expense_members
+    }
+    if ($description === '' || empty($amount)) {
         throw new Exception("Tafadhali jaza maelezo na kiasi.");
     }
 
@@ -47,9 +78,18 @@ try {
         }
     }
 
-    $stmt = $pdo->prepare("INSERT INTO general_expenses (expense_date, description, amount, status, created_by, member_id) VALUES (?, ?, ?, 'pending', ?, ?)");
-    $stmt->execute([$expense_date, $description, $amount, $user_id, $member_id]);
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare("INSERT INTO general_expenses (expense_date, description, amount, status, created_by, member_id, category_id, subcategory_id) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)");
+    $stmt->execute([$expense_date, $description, $amount, $user_id, $member_id, $pick['category_id'], $pick['subcategory_id']]);
     $new_id = $pdo->lastInsertId();
+    if ($chargeIds) {
+        $line = $pdo->prepare('INSERT INTO general_expense_members (expense_id, member_id, amount) VALUES (?, ?, ?)');
+        foreach ($chargeIds as $mid) {
+            $line->execute([$new_id, $mid, $amountEach]);
+        }
+    }
+    $pdo->commit();
+    $saved = true; // expense + member lines are in; a later attachment problem must not remove them
 
     // ── ATTACHMENTS HANDLING ──
     if (!empty($_FILES['attachments']['name'][0])) {
@@ -114,16 +154,23 @@ try {
 
     // ── Activity Log ──────────────────────────────────────────────────────────
     require_once __DIR__ . '/../includes/activity_logger.php';
-    $is_sw = ($_SESSION['preferred_language'] ?? 'en') === 'sw';
     $log_desc = $is_sw
         ? "Matumizi ya kawaida yamewasilishwa: $description (TZS " . number_format($amount, 2) . ")"
         : "General expense submitted: $description (TZS " . number_format($amount, 2) . ")";
-    logCreate('General Expenses', $description, "EXPENSE#$new_id");
+    logCreate('General Expenses', $description . ($chargeIds ? ' (' . count($chargeIds) . ' members × TSh ' . number_format($amountEach, 0) . ')' : ''), "EXPENSE#$new_id");
     // ─────────────────────────────────────────────────────────────────────────
 
     $msg = $is_sw ? 'Matumizi yamehifadhiwa na yanasubiri idhini.' : 'General expense recorded and awaiting approval.';
     echo json_encode(['success' => true, 'message' => $msg]);
-} catch (Exception $e) {
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    // general_expenses may be MyISAM (no rollback): never leave a half-saved expense.
+    if (!empty($new_id) && empty($saved)) {
+        $pdo->prepare('DELETE FROM general_expense_members WHERE expense_id = ?')->execute([(int) $new_id]);
+        $pdo->prepare("DELETE FROM general_expenses WHERE id = ? AND status = 'pending'")->execute([(int) $new_id]);
+    }
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }
 ?>

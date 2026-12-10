@@ -128,13 +128,13 @@ final class FinancialLedgerApiTest extends TestCase
         $this->assertSame([3000.0, 3000.0, 3000.0], $calc['monthly_by_month']);
     }
 
-    public function testAgmIsAddedToTheTotalButNotToStandingsBalance(): void
+    public function testMakatoLowersTheBalanceButNotTheTotalOrStanding(): void
     {
-        // AGM is kept separate from savings/standing (mirrors financial_ledger.php
-        // line 289: "savings + AGM (kept separate)").
-        $calc = vk_api_ledger_member_calc(0.0, 1000.0, 2000.0, 0.0, 0.0, 0.0, [true], 1);
-        $this->assertSame(3000.0, $calc['total_member_contributed']);
-        $this->assertSame(1000.0, $calc['balance'], 'balance must not include the AGM payment');
+        // Makato (AGM, Uniform… charged to the member) comes off the balance only.
+        $calc = vk_api_ledger_member_calc(0.0, 5000.0, 2000.0, 0.0, 5000.0, 0.0, [true], 1);
+        $this->assertSame(5000.0, $calc['total_member_contributed']);
+        $this->assertSame(3000.0, $calc['balance']);
+        $this->assertSame(0.0, $calc['surplus_deficit'], 'Makato does not make a member fall behind');
     }
 
     public function testAssistanceReducesTheBalanceButNotTheSurplusDeficit(): void
