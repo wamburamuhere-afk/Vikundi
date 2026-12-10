@@ -48,7 +48,7 @@ try {
     echo json_encode([
         'success' => true,
         'message' => $is_sw ? 'Mahudhurio yamehifadhiwa.' : 'Attendance saved.',
-        'present' => count($present),
+        'present' => count(array_intersect_key($present, array_flip($roster))), // ticked members on the list
         'total'   => $count,
     ]);
 } catch (Throwable $e) {
