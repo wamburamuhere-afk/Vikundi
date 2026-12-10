@@ -169,6 +169,7 @@ $subtitle = $is_sw ? 'Rekodi rambirambi kwa mwanachama aliyefiwa' : 'Record assi
 <script src="/assets/js/select2.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
+<?php require __DIR__ . '/../../../includes/expense_edit_dialog.php'; // vkEditExpense(): edit while Pending ?>
 <script>
 const isSw = <?= $is_sw ? 'true' : 'false' ?>;
 
@@ -293,6 +294,7 @@ $(document).ready(function() {
                         <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-2" style="z-index: 1050 !important;">
                     `;
                     if (row.status === 'pending') {
+                        html += `<li><a class="dropdown-item py-2 rounded mb-1" href="javascript:void(0)" onclick="editDeathExpense(${row.id})"><i class="bi bi-pencil-square me-2"></i> ${isSw ? 'Hariri' : 'Edit'}</a></li>`;
                         html += `<li><a class="dropdown-item py-2 fw-bold text-primary rounded mb-1" href="javascript:void(0)" onclick="approveDeathExpense(${row.id})"><i class="bi bi-check-circle-fill me-2"></i> ${isSw ? 'Idhinisha' : 'Approve'}</a></li>`;
                         html += `<li><hr class="dropdown-divider opacity-10"></li>`;
                     }
@@ -382,6 +384,16 @@ $(document).ready(function() {
 
     function formatCurrency(v) { return parseFloat(v).toLocaleString('en-US', {minimumFractionDigits: 2}); }
 });
+function editDeathExpense(id) {
+    const r = $('#deathExpensesTable').DataTable().rows().data().toArray().find(x => parseInt(x.id) === id);
+    if (!r) return;
+    vkEditExpense({
+        url: '<?= getUrl("api/update_death_expense") ?>', id: id, isSw: isSw, descRequired: false,
+        minDate: '<?= vk_condolence_min_date() ?>',
+        date: r.expense_date, amount: r.amount, description: r.description,
+        onDone: () => $('#deathExpensesTable').DataTable().ajax.reload(null, false)
+    });
+}
 </script>
 
 <style>

@@ -4,6 +4,24 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Edit pending expenses; meeting attendance search and count; several meeting documents
+
+**Branch:** `feat/boss-requests-dec`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** four requests from UKUU's boss: edit an expense while it is still a draft (general and Rambirambi), search the attendance list by name, see how many attended when saving, attach several documents to a meeting.
+
+**What changed:**
+- `includes/expense_edit.php` (new): only a **Pending** expense is edited; date / amount / description checked (Rambirambi: 1 Jan 2025 to today; general: no future date, description required).
+- `api/update_general_expense.php` (rewritten: Pending only, locked row, guarded UPDATE, audit line) and `api/update_death_expense.php` (new, routed).
+- `includes/expense_edit_dialog.php` (new): shared `vkEditExpense()` dialog; **Edit** added on General Expenses, Expenses (Rambirambi) and Death Expenses, table menu + phone cards, Pending only.
+- `app/constant/meetings/meeting_view.php`: search box over the attendance list (ticks kept, Save still saves all); the save popup shows "Waliohudhuria X kati ya Y" and updates the counts. `actions/save_meeting_attendance.php` counts only ticked members on the list.
+- `app/constant/meetings/meetings.php`: "+ Add another document" rows (any number, each named); `actions/save_meeting.php` reports documents saved / skipped (wrong type or too big), and empty rows are ignored.
+
+**Tests:** `tests/Unit/ExpenseEditAndMeetingsTest.php` (7 tests); `ExpensesApiTest` updated to the stricter Pending-only rule. Unit suite green (2910). Locally on the PHP server: the 5 pages render, inline scripts pass `node --check`, both edit endpoints tested (save, future/pre-2025 date, reviewed record, missing CSRF), attendance count 3/5. Local test rows removed afterwards.
+
+---
+
 ## Session — 2026-12-10 — Member import: logins for every member, join dates
 
 **Branch:** `feat/import-all-logins`

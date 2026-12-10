@@ -59,7 +59,11 @@ try {
     }
 
     // ── Supporting documents → Document Library, linked to this meeting ──
-    if (!empty($_FILES['attachments']['name'][0])) {
+    // Any number of files (the form adds rows); each one saved or skipped is
+    // counted so the leader sees what happened.
+    $docsSaved = 0;
+    $docsSkipped = [];
+    if (!empty($_FILES['attachments']['name']) && is_array($_FILES['attachments']['name'])) {
         $upload_dir = vk_storage_path('uploads/document_library') . '/';
         if (!is_dir($upload_dir)) mkdir($upload_dir, 0755, true);
         $allowed = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'gif'];
@@ -76,13 +80,15 @@ try {
         }
 
         foreach ($_FILES['attachments']['name'] as $i => $filename) {
-            if ($_FILES['attachments']['error'][$i] !== UPLOAD_ERR_OK) continue;
+            $err = $_FILES['attachments']['error'][$i];
+            if ($err === UPLOAD_ERR_NO_FILE) continue; // an empty row
+            if ($err !== UPLOAD_ERR_OK) { $docsSkipped[] = $filename; continue; }
             $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
             $size = (int) $_FILES['attachments']['size'][$i];
-            if (!in_array($ext, $allowed, true) || $size > 10 * 1024 * 1024) continue;
+            if (!in_array($ext, $allowed, true) || $size > 10 * 1024 * 1024) { $docsSkipped[] = $filename; continue; }
 
-            $stored = uniqid('mtg_') . '.' . $ext;
-            if (!move_uploaded_file($_FILES['attachments']['tmp_name'][$i], $upload_dir . $stored)) continue;
+            $stored = uniqid('mtg_', true) . '.' . $ext;
+            if (!move_uploaded_file($_FILES['attachments']['tmp_name'][$i], $upload_dir . $stored)) { $docsSkipped[] = $filename; continue; }
 
             $custom = !empty($names[$i]) ? $names[$i] : ("Meeting Doc - " . $title);
             $pdo->prepare("INSERT INTO documents (
@@ -97,6 +103,7 @@ try {
                 $filename, $size, $ext, $category_id, $user_id,
                 "Meeting, $title", $id,
             ]);
+            $docsSaved++;
         }
     }
 
@@ -104,6 +111,8 @@ try {
         'success' => true,
         'id' => $id,
         'message' => $is_sw ? 'Mkutano umehifadhiwa.' : 'Meeting saved.',
+        'docs_saved' => $docsSaved,
+        'docs_skipped' => $docsSkipped,
     ]);
 } catch (Throwable $e) {
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
