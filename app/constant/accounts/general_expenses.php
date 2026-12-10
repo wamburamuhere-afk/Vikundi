@@ -341,6 +341,7 @@ $members_list = $pdo->query("
     </div>
 </div>
 
+<?php require __DIR__ . '/../../../includes/expense_edit_dialog.php'; // vkEditExpense(): edit while Pending ?>
 <script>
 const isSw = <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'true' : 'false' ?>;
 
@@ -406,6 +407,7 @@ $(document).ready(function() {
                         <ul class="dropdown-menu dropdown-menu-end shadow border-0">
                             <li><a class="dropdown-item fw-bold text-primary" href="<?= getUrl('general_expense_view') ?>?id=${r.id}"><i class="bi bi-eye-fill me-1"></i> ${isSw?'Maelezo':'View Details'}</a></li>
                             <li><a class="dropdown-item" href="<?= getUrl('print_general_expense') ?>?id=${r.id}" target="_blank"><i class="bi bi-printer me-1"></i> ${isSw?'Chapa':'Print'}</a></li>
+                            ${(r.status==='pending' && <?= $can_edit_expense ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item" href="javascript:void(0)" onclick="editGeneralExpense(${r.id})"><i class="bi bi-pencil-square me-1"></i> ${isSw?'Hariri':'Edit'}</a></li>` : ''}
                             ${(r.status==='pending' && <?= $can_review_expense ? 'true' : 'false' ?>) ? `<li><hr class="dropdown-divider my-1"></li><li><a class="dropdown-item fw-bold text-primary" href="javascript:void(0)" onclick="reviewGeneralExpense(${r.id})"><i class="bi bi-clipboard-check me-1"></i> ${isSw?'Pitia':'Mark Reviewed'}</a></li>` : ''}
                             ${(r.status==='reviewed' && <?= $can_approve_expense ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item fw-bold text-success" href="javascript:void(0)" onclick="approveGeneralExpense(${r.id})"><i class="bi bi-check-circle me-1"></i> ${isSw?'Idhinisha':'Approve'}</a></li>` : ''}
                             ${(r.status==='approved' && <?= $can_mark_paid ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item fw-bold text-primary" href="javascript:void(0)" onclick="markExpensePaid('general', ${r.id})"><i class="bi bi-cash-coin me-1"></i> ${isSw?'Thibitisha Malipo':'Mark as Paid'}</a></li>` : ''}
@@ -536,6 +538,15 @@ function _geListPost(url, id, msg) {
         } else { Swal.fire('Error', r.message, 'error'); }
     }, 'json').fail(() => Swal.fire('Error', 'Server error', 'error'));
 }
+function editGeneralExpense(id) {
+    const r = $('#expensesTable').DataTable().rows().data().toArray().find(x => parseInt(x.id) === id);
+    if (!r) return;
+    vkEditExpense({
+        url: '<?= getUrl("api/update_general_expense") ?>', id: id, isSw: isSw, descRequired: true,
+        date: r.expense_date, amount: r.amount, description: r.description,
+        onDone: () => $('#expensesTable').DataTable().ajax.reload(null, false)
+    });
+}
 function reviewGeneralExpense(id) {
     Swal.fire({ title: isSw?'Pitia gharama hii?':'Mark as Reviewed?', icon:'question', showCancelButton:true,
         confirmButtonText: isSw?'Ndio':'Yes, Reviewed'
@@ -614,6 +625,7 @@ function renderExpenseCards(api) {
         var badge  = getStatusBadgeClass(status);
         var date   = d.expense_date ? new Date(d.expense_date).toLocaleDateString() : '—';
         
+        var editBtn    = (status==='pending'  && <?= $can_edit_expense    ? 'true':'false' ?>) ? `<button class="btn btn-sm btn-outline-secondary vk-btn-action" onclick="editGeneralExpense(${id})" title="${isSw?'Hariri':'Edit'}"><i class="bi bi-pencil-square"></i></button>` : '';
         var reviewBtn  = (status==='pending'  && <?= $can_review_expense  ? 'true':'false' ?>) ? `<button class="btn btn-sm btn-outline-primary vk-btn-action" onclick="reviewGeneralExpense(${id})" title="${isSw?'Pitia':'Mark Reviewed'}"><i class="bi bi-clipboard-check"></i></button>` : '';
         var approveBtn = (status==='reviewed' && <?= $can_approve_expense ? 'true':'false' ?>) ? `<button class="btn btn-sm btn-outline-success vk-btn-action" onclick="approveGeneralExpense(${id})" title="${isSw?'Idhinisha':'Approve'}"><i class="bi bi-check-circle-fill"></i></button>` : '';
         var paidBtn    = (status==='approved' && <?= $can_mark_paid       ? 'true':'false' ?>) ? `<button class="btn btn-sm btn-outline-primary vk-btn-action" onclick="markExpensePaid('general', ${id})" title="${isSw?'Thibitisha Malipo':'Mark as Paid'}"><i class="bi bi-cash-coin"></i></button>` : '';
@@ -645,7 +657,7 @@ function renderExpenseCards(api) {
             </div>
             <div class="vk-card-actions">
                 <a href="<?= getUrl('general_expense_view') ?>?id=${id}" class="btn btn-sm btn-outline-primary vk-btn-action" title="${isSw?'Maelezo':'View'}"><i class="bi bi-eye-fill"></i></a>
-                ${reviewBtn}${approveBtn}${paidBtn}
+                ${editBtn}${reviewBtn}${approveBtn}${paidBtn}
                 <button class="btn btn-sm btn-outline-danger vk-btn-action" onclick="confirmDeleteGeneralExpense(${id})" title="${isSw ? 'Futa' : 'Delete'}">
                     <i class="bi bi-trash3-fill"></i>
                 </button>

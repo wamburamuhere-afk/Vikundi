@@ -381,6 +381,7 @@ $subtitle = $is_sw ? 'Rekodi na dhibiti misaada kwa wanachama waliofiwa' : 'Reco
 <link href="/assets/css/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
 <script src="/assets/js/select2.min.js"></script>
 
+<?php require __DIR__ . '/../../../includes/expense_edit_dialog.php'; // vkEditExpense(): edit while Pending ?>
 <script>
 const isSw = <?= $is_sw ? 'true' : 'false' ?>;
 $(document).ready(function() {
@@ -502,6 +503,7 @@ $(document).ready(function() {
                         <ul class="dropdown-menu dropdown-menu-end shadow border-0 p-2">
                             <li><a class="dropdown-item py-2 fw-bold text-primary" href="<?= getUrl('death_expense_view') ?>?id=${r.id}"><i class="bi bi-eye-fill me-2"></i> View Details</a></li>
                             <li><a class="dropdown-item py-2" href="<?= getUrl('print_death_expense') ?>?id=${r.id}" target="_blank"><i class="bi bi-printer me-2"></i> Print</a></li>
+                            ${(r.status==='pending' && <?= $can_edit_death ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item py-2" href="javascript:void(0)" onclick="editDeathExpense(${r.id})"><i class="bi bi-pencil-square me-2"></i> ${isSw ? 'Hariri' : 'Edit'}</a></li>` : ''}
                             ${(r.status==='pending' && <?= $can_review_death ? 'true' : 'false' ?>) ? `<li><hr class="dropdown-divider my-1"><li><a class="dropdown-item py-2 fw-bold text-primary" href="javascript:void(0)" onclick="reviewDeathExpense(${r.id})"><i class="bi bi-clipboard-check me-2"></i> Mark Reviewed</a></li>` : ''}
                             ${(r.status==='reviewed' && <?= $can_approve_death ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item py-2 fw-bold text-success" href="javascript:void(0)" onclick="approveDeathExpense(${r.id})"><i class="bi bi-check-circle-fill me-2"></i> Approve</a></li>` : ''}
                             ${(r.status==='approved' && <?= $can_mark_paid ? 'true' : 'false' ?>) ? `<li><a class="dropdown-item py-2 fw-bold text-primary" href="javascript:void(0)" onclick="markExpensePaid('death', ${r.id})"><i class="bi bi-cash-coin me-2"></i> Mark as Paid</a></li>` : ''}
@@ -645,6 +647,16 @@ function _dePost(url, id, msg) {
         } else { Swal.fire('Error', r.message, 'error'); }
     }, 'json').fail(() => Swal.fire('Error', 'Server error', 'error'));
 }
+function editDeathExpense(id) {
+    const r = $('#deathExpensesTable').DataTable().rows().data().toArray().find(x => parseInt(x.id) === id);
+    if (!r) return;
+    vkEditExpense({
+        url: '<?= getUrl("api/update_death_expense") ?>', id: id, isSw: isSw, descRequired: false,
+        minDate: '<?= vk_condolence_min_date() ?>',
+        date: r.expense_date, amount: r.amount, description: r.description,
+        onDone: () => $('#deathExpensesTable').DataTable().ajax.reload(null, false)
+    });
+}
 function reviewDeathExpense(id) {
     Swal.fire({ title: isSw?'Pitia gharama hii?':'Mark as Reviewed?', icon:'question', showCancelButton:true,
         confirmButtonText: isSw?'Ndio':'Yes, Reviewed'
@@ -755,6 +767,7 @@ function renderDeathCards(api) {
                 <button class="btn btn-sm btn-outline-primary vk-btn-action" onclick="viewDeathDetails(${id},${memberId})" title="${isSw ? 'Tazama' : 'View'}">
                     <i class="bi bi-eye-fill"></i>
                 </button>
+                ${(status === 'pending' && <?= $can_edit_death ? 'true' : 'false' ?>) ? `<button class="btn btn-sm btn-outline-secondary vk-btn-action" onclick="editDeathExpense(${id})" title="${isSw ? 'Hariri' : 'Edit'}"><i class="bi bi-pencil-square"></i></button>` : ''}
                 ${approveBtn}
                 <button class="btn btn-sm btn-outline-danger vk-btn-action" onclick="deleteDeathExpense(${id})" title="${isSw ? 'Futa' : 'Delete'}">
                     <i class="bi bi-trash3-fill"></i>

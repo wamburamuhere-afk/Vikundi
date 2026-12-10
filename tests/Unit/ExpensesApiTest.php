@@ -276,9 +276,11 @@ final class ExpensesApiTest extends TestCase
     {
         // api/update_general_expense.php used to check only `=== 'approved'`,
         // so a paid expense (money already gone) could still be edited.
+        // Since 2026-12 the rule is stricter: only a Pending expense is edited
+        // (includes/expense_edit.php), so approved and paid are blocked too.
         $code = self::code('api/update_general_expense.php');
-        $this->assertStringContainsString("in_array(", $code);
-        $this->assertStringContainsString("'approved', 'paid'", $code);
+        $this->assertStringContainsString('if (!vk_expense_editable($row[\'status\'])) {', $code);
+        $this->assertStringContainsString("WHERE id = ? AND status = 'pending'", $code);
     }
 
     // ── structural: gates fire before any query, mark-paid uses its own gate ──

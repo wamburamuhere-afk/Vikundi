@@ -178,10 +178,15 @@ $upload_max_mb = max(1, (int) floor($upload_max_bytes / 1048576));
                         </div>
                         <div class="col-12" id="attachWrap">
                             <label class="form-label small fw-bold"><i class="bi bi-paperclip me-1"></i><?= $t('Supporting Documents', 'Nyaraka za Ambatisho') ?></label>
-                            <div class="row g-2">
-                                <div class="col-md-5"><input type="text" class="form-control form-control-sm" name="attachment_names[]" placeholder="<?= $t('Doc name', 'Jina la hati') ?>"></div>
-                                <div class="col-md-7"><input type="file" class="form-control form-control-sm" name="attachments[]"></div>
+                            <!-- One row per document; "+ Add another document" adds more (any number). -->
+                            <div id="attachRows">
+                                <div class="row g-2 mb-2 attach-row">
+                                    <div class="col-md-5"><input type="text" class="form-control form-control-sm" name="attachment_names[]" placeholder="<?= $t('Doc name', 'Jina la hati') ?>"></div>
+                                    <div class="col-md-6 col-10"><input type="file" class="form-control form-control-sm" name="attachments[]" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif"></div>
+                                    <div class="col-md-1 col-2 text-end"><button type="button" class="btn btn-sm btn-outline-danger attach-remove d-none" title="<?= $t('Remove', 'Ondoa') ?>"><i class="bi bi-x-lg"></i></button></div>
+                                </div>
                             </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" id="attachAdd"><i class="bi bi-plus-lg me-1"></i><?= $t('Add another document', 'Ongeza hati nyingine') ?></button>
                             <small class="text-muted"><?= $t("Optional. PDF, Word or image — each file up to {$upload_max_mb}MB.", "Si lazima. PDF, Word au picha — kila faili hadi {$upload_max_mb}MB.") ?></small>
                         </div>
                     </div>
@@ -279,7 +284,14 @@ $(function(){
         $.ajax({
             url:'/actions/save_meeting', type:'POST', data:new FormData(this), processData:false, contentType:false,
             success:res=>{
-                if(res.success){ $('#meetingModal').modal('hide'); table.ajax.reload(); Swal.fire({icon:'success',title:isSw?'Imehifadhiwa':'Saved',timer:1300,showConfirmButton:false}); this.reset(); $('#meeting_id').val(''); }
+                if(res.success){
+                    $('#meetingModal').modal('hide'); table.ajax.reload();
+                    const saved = Number(res.docs_saved || 0), skipped = res.docs_skipped || [];
+                    let text = saved ? (isSw ? `Nyaraka ${saved} zimeambatishwa.` : `${saved} document(s) attached.`) : '';
+                    if (skipped.length) text += (text ? ' ' : '') + (isSw ? 'Hazikuhifadhiwa (aina au ukubwa si sahihi): ' : 'Not saved (wrong type or too large): ') + skipped.join(', ');
+                    Swal.fire({icon: skipped.length ? 'warning' : 'success', title:isSw?'Imehifadhiwa':'Saved', text:text, timer: skipped.length ? undefined : 1600, showConfirmButton: !!skipped.length});
+                    this.reset(); $('#meeting_id').val(''); resetAttachRows();
+                }
                 else Swal.fire('Error', res.message||'Error','error');
                 $btn.prop('disabled',false).html(old);
             },
@@ -304,8 +316,21 @@ function printMeetingsList(){
     });
     window.open('<?= getUrl('meetings_print') ?>?' + p.toString(), '_blank');
 }
+// Supporting documents: as many rows as needed, each with its own name.
+function resetAttachRows(){
+    $('#attachRows .attach-row').slice(1).remove();
+    $('#attachRows .attach-row:first input').val('');
+}
+$(document).on('click', '#attachAdd', function(){
+    const $row = $('#attachRows .attach-row:first').clone();
+    $row.find('input').val('');
+    $row.find('.attach-remove').removeClass('d-none');
+    $('#attachRows').append($row);
+});
+$(document).on('click', '.attach-remove', function(){ $(this).closest('.attach-row').remove(); });
 function openCreateMeeting(){
     document.getElementById('meetingForm').reset();
+    resetAttachRows();
     document.getElementById('meeting_id').value='';
     document.getElementById('attachWrap').style.display='';
     document.getElementById('meetingModalLabel').innerHTML='<i class="bi bi-calendar-plus me-2"></i>'+(isSw?'Mkutano Mpya':'New Meeting');
@@ -314,6 +339,7 @@ function openEditMeeting(id){
     fetch('/api/get_meeting_details?id='+id).then(r=>r.json()).then(j=>{
         if(!j.success){ Swal.fire('Error', j.message||'Not found','error'); return; }
         const m=j.meeting;
+        resetAttachRows();
         document.getElementById('meeting_id').value=m.id;
         document.getElementById('m_title').value=m.title||'';
         document.getElementById('m_type').value=m.meeting_type||'regular';

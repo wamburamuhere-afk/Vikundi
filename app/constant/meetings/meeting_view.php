@@ -98,15 +98,23 @@ includeHeader();
                 <div class="card-body">
                     <form id="attendanceForm">
                         <input type="hidden" name="meeting_id" value="<?= $id ?>">
+                        <?php if (!empty($roster)): ?>
+                        <!-- Search: hides the names that don't match; ticks are kept and Save still saves everyone. -->
+                        <div class="input-group input-group-sm mb-2">
+                            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                            <input type="search" id="attSearch" class="form-control" autocomplete="off" placeholder="<?= $t('Search name...', 'Tafuta jina...') ?>">
+                        </div>
+                        <?php endif; ?>
                         <div style="max-height:340px;overflow-y:auto;">
                             <?php foreach ($roster as $r): $mid = (int) $r['customer_id']; $present = $r['att_status'] === 'present'; ?>
-                            <div class="form-check d-flex align-items-center justify-content-between border-bottom py-2">
+                            <div class="form-check d-flex align-items-center justify-content-between border-bottom py-2 att-row" data-name="<?= htmlspecialchars(mb_strtolower($r['name'] !== '' ? $r['name'] : ('Member #' . $mid))) ?>">
                                 <label class="form-check-label small" for="att<?= $mid ?>"><?= safe_output($r['name'] !== '' ? $r['name'] : ('Member #' . $mid)) ?></label>
                                 <input type="hidden" name="member_ids[]" value="<?= $mid ?>">
                                 <input class="form-check-input att-box" type="checkbox" id="att<?= $mid ?>" name="present[]" value="<?= $mid ?>" <?= $present ? 'checked' : '' ?> <?= $can_edit ? '' : 'disabled' ?>>
                             </div>
                             <?php endforeach; ?>
                             <?php if (empty($roster)): ?><div class="text-muted small text-center py-3"><?= $t('No members yet.', 'Hakuna wanachama bado.') ?></div><?php endif; ?>
+                            <div id="attNoMatch" class="text-muted small text-center py-3 d-none"><?= $t('No name matches the search.', 'Hakuna jina linalolingana.') ?></div>
                         </div>
                         <?php if ($can_edit && !empty($roster)): ?>
                         <button type="submit" class="btn btn-primary btn-sm w-100 mt-3 rounded-pill"><i class="bi bi-save me-1"></i><?= $t('Save Attendance', 'Hifadhi Mahudhurio') ?></button>
@@ -160,12 +168,34 @@ $('.att-box').on('change', function(){
     const total = $('.att-box').length, present = $('.att-box:checked').length;
     $('#attCount').text(present + '/' + total);
 });
+// Search the attendance list by name (any part of the name, any case).
+$('#attSearch').on('input', function(){
+    const q = $(this).val().trim().toLowerCase();
+    let shown = 0;
+    $('.att-row').each(function(){
+        const hit = q === '' || String($(this).data('name')).includes(q);
+        $(this).toggleClass('d-none', !hit).toggleClass('d-flex', hit);
+        if (hit) shown++;
+    });
+    $('#attNoMatch').toggleClass('d-none', shown > 0);
+});
 $('#attendanceForm').on('submit', function(e){
     e.preventDefault();
     const $btn = $(this).find('button[type=submit]'); const old = $btn.html();
     $btn.prop('disabled',true).html('<span class="spinner-border spinner-border-sm"></span>');
     $.ajax({ url:'/actions/save_meeting_attendance', type:'POST', data:$(this).serialize(),
-        success:res=>{ if(res.success){ Swal.fire({icon:'success',title:isSw?'Imehifadhiwa':'Saved',timer:1200,showConfirmButton:false}); } else Swal.fire('Error',res.message||'Error','error'); $btn.prop('disabled',false).html(old); },
+        success:res=>{
+            if(res.success){
+                // Show how many attended (the ticked ones) out of everyone on the list.
+                const present = Number(res.present || 0), total = Number(res.total || 0);
+                $('#attCount').text(present + '/' + total);
+                $('#absentCount').text(total - present);
+                Swal.fire({icon:'success', title:isSw?'Mahudhurio yamehifadhiwa':'Attendance saved',
+                    html: isSw ? `Waliohudhuria: <b>${present}</b> kati ya <b>${total}</b><br><span class="text-muted small">Hawakuhudhuria: ${total - present}</span>`
+                               : `Attended: <b>${present}</b> of <b>${total}</b><br><span class="text-muted small">Absent: ${total - present}</span>`});
+            } else Swal.fire('Error',res.message||'Error','error');
+            $btn.prop('disabled',false).html(old);
+        },
         error:()=>{ Swal.fire('Error','Server error','error'); $btn.prop('disabled',false).html(old); }, dataType:'json' });
 });
 </script>
