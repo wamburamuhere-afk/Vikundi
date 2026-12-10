@@ -140,7 +140,9 @@ class SecurityFindingsClosedTest extends TestCase
 
     public function testLoginRegeneratesTheSessionIdBeforeAnySessionWrite(): void
     {
-        $src = $this->read('actions/login.php');
+        // The session setup is shared by the login form and the portal (includes/login_session.php).
+        $this->assertStringContainsString('vk_login_establish(', $this->read('actions/login.php'));
+        $src = $this->read('includes/login_session.php');
 
         $regenPos = strpos($src, 'session_regenerate_id(true)');
         $firstWritePos = strpos($src, "\$_SESSION['user_id'] = \$user['user_id']");
@@ -156,7 +158,7 @@ class SecurityFindingsClosedTest extends TestCase
 
     public function testLoginStampsTimestampsForTheSessionGuard(): void
     {
-        $src = $this->read('actions/login.php');
+        $src = $this->read('includes/login_session.php');
         $this->assertStringContainsString("\$_SESSION['login_time'] = time()", $src);
         $this->assertStringContainsString("\$_SESSION['last_activity'] = time()", $src);
     }
