@@ -127,8 +127,49 @@ class MemberListImportTest extends TestCase
     public function testOnlyLeadersAreGivenAPasswordAnyoneSees(): void
     {
         $src = (string) file_get_contents(dirname(__DIR__, 2) . '/bin/import_members.php');
-        $this->assertStringContainsString("\$password = \$leader ? vk_prov_secret(9) : vk_prov_secret(32);", $src);
+        $this->assertStringContainsString("\$password = \$leader ? vk_prov_secret(9) : (\$allLogins ? vk_import_readable_password() : vk_prov_secret(32));", $src);
         $this->assertStringContainsString("if (\$leader) {\n            \$credentials[] =", $src);
         $this->assertStringNotContainsString("@123'", $src, 'never the guessable username@123 default');
+    }
+
+    public function testJoinedIsOptionalAndMustBeARealDate(): void
+    {
+        [$h, $c] = self::row();
+        [$r, $errors] = vk_import_row($h, $c);
+        $this->assertSame([], $errors, 'a file without the joined column still imports');
+        $this->assertSame('', $r['joined']);
+
+        [$h, $c] = self::row(['joined' => '2026-12-03']);
+        [$r, $errors] = vk_import_row($h, $c);
+        $this->assertSame([], $errors);
+        $this->assertSame('2026-12-03', $r['joined']);
+
+        foreach (['03/12/2026', '2026-02-30', '1999-12-31', '2999-01-01'] as $bad) {
+            [$h, $c] = self::row(['joined' => $bad]);
+            $this->assertNotSame([], vk_import_row($h, $c)[1], $bad);
+        }
+        $this->assertNull(vk_import_check_header(self::row()[0]), 'joined is not required in the header');
+    }
+
+    public function testAMembersFirstPasswordCanBeReadAndTyped(): void
+    {
+        $seen = [];
+        for ($i = 0; $i < 200; $i++) {
+            $pw = vk_import_readable_password();
+            $this->assertMatchesRegularExpression('/^[a-hjkmnp-z]{4}[2-9]{4}$/', $pw, 'no i, l, o, 0 or 1');
+            $seen[$pw] = true;
+        }
+        $this->assertGreaterThan(190, count($seen), 'random, not repeated');
+    }
+
+    public function testAllLoginsWritesEveryNewLoginToAPrivateFileBeforeCreatingAnyone(): void
+    {
+        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/bin/import_members.php');
+        $this->assertStringContainsString("\$allLogins = isset(\$args['all-logins']);", $src);
+        $this->assertStringContainsString("chmod(\$loginsFile, 0600);", $src);
+        $this->assertStringContainsString("@fopen(\$loginsFile, 'x')", $src, 'never overwrites an earlier list');
+        $this->assertLessThan(strpos($src, 'INSERT INTO users'), strpos($src, "fputcsv(\$loginsFh, ['name', 'role', 'phone', 'username', 'password']"),
+            'the file is opened before the first login is made');
+        $this->assertStringContainsString("\$vals[] = \$r['joined'] !== '' ? \$r['joined'] . ' 00:00:00' : date('Y-m-d H:i:s');", $src);
     }
 }

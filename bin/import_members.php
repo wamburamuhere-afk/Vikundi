@@ -13,6 +13,13 @@
  * random password printed once at the end. Everyone else gets a random password
  * nobody is shown: they cannot sign in until a leader resets it.
  *
+ * --all-logins (Marafiki Daima, 2026-12): every new member gets a password they
+ * can type (vk_import_readable_password), and every new login — leaders too — is
+ * written to <source>_logins_<time>.csv next to --file (mode 600), for the
+ * printed hand-out list or an SMS later. The file holds live passwords: copy it
+ * off the server, then delete it. A CSV column `joined` (YYYY-MM-DD) sets the
+ * member record's join date.
+ *
  * Safe to run again: each row is logged by --source + source_ref in
  * member_import_log, and logged rows are skipped. A person who already has a
  * login (same phone, first and last name, e.g. the Chairperson the panel
@@ -31,6 +38,7 @@ require_once __DIR__ . '/../includes/provisioning.php'; // vk_prov_parse_args, v
 
 $args = vk_prov_parse_args($argv);
 $commit = isset($args['commit']);
+$allLogins = isset($args['all-logins']);
 $file = (string) ($args['file'] ?? '');
 $source = (string) ($args['source'] ?? '');
 
@@ -171,6 +179,8 @@ out('  already done:   ' . count($plan['skip']));
 out('  with a number:  ' . count(array_filter($plan['create'], static fn($r) => $r['member_number'] !== '')) . ' of ' . count($plan['create']) . ' new');
 out('  leaders:        ' . implode(', ', array_map(static fn($r) => "{$r['first_name']} {$r['last_name']} = {$r['role']}" . ($r['title'] ? " ({$r['title']})" : ''), $leaders)));
 out('  member emails:  <username>@' . $domain);
+out('  logins:         ' . ($allLogins ? 'EVERY new member (list written to a file next to --file)' : 'leaders only'));
+out('  join dates:     ' . count(array_filter($plan['create'], static fn($r) => $r['joined'] !== '')) . ' of ' . count($plan['create']) . ' new from the file');
 out('  rows to check later: ' . count($notes));
 foreach ($notes as $n) {
     out('    - ' . $n);
@@ -204,6 +214,21 @@ $family = static function (array $r): array {
         'children_data' => vk_import_children_json($r['children']),
     ];
 };
+// Open the logins file before anything is created, so a password is never made
+// that cannot be handed out.
+$loginsFile = null;
+$loginsFh = null;
+if ($allLogins && $plan['create']) {
+    $loginsFile = dirname(realpath($file)) . '/' . $source . '_logins_' . date('Ymd_His') . '.csv';
+    $old = umask(0077);
+    $loginsFh = @fopen($loginsFile, 'x');
+    umask($old);
+    if (!$loginsFh) {
+        fail("cannot create the logins file $loginsFile; nothing was imported.");
+    }
+    chmod($loginsFile, 0600);
+    fputcsv($loginsFh, ['name', 'role', 'phone', 'username', 'password'], ',', '"', '');
+}
 $logRow = $pdo->prepare('INSERT INTO member_import_log (source, source_ref, user_id, customer_id, action) VALUES (?, ?, ?, ?, ?)');
 $credentials = [];
 $failed = 0;
@@ -230,7 +255,7 @@ foreach ($plan['create'] as $r) {
     $username = vk_unique_username($pdo, vk_build_username($r['first_name'], $r['last_name']));
     $email = vk_build_member_email($username, $domain);
     $leader = $r['role'] !== 'Member';
-    $password = $leader ? vk_prov_secret(9) : vk_prov_secret(32);
+    $password = $leader ? vk_prov_secret(9) : ($allLogins ? vk_import_readable_password() : vk_prov_secret(32));
     $uid = 0;
     try {
         // users is MyISAM (no rollback): if anything after this fails, the row is deleted again.
@@ -246,13 +271,21 @@ foreach ($plan['create'] as $r) {
         $cols = array_merge(['user_id', 'first_name', 'middle_name', 'last_name', 'customer_name', 'email', 'phone', 'mobile', 'customer_type', 'status'], array_keys($f));
         $vals = array_merge([$uid, $r['first_name'], $r['middle_name'], $r['last_name'],
                              trim("{$r['first_name']} {$r['middle_name']} {$r['last_name']}"), $email, $r['phone'] ?: null, $r['phone'] ?: null, 'individual', 'active'], array_values($f));
-        $pdo->prepare('INSERT INTO customers (' . implode(', ', $cols) . ', created_at) VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ', NOW())')
+        // created_at is the member's join date: the file's `joined`, else today.
+        $cols[] = 'created_at';
+        $vals[] = $r['joined'] !== '' ? $r['joined'] . ' 00:00:00' : date('Y-m-d H:i:s');
+        $pdo->prepare('INSERT INTO customers (' . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')')
             ->execute($vals);
         $cid = (int) $pdo->lastInsertId();
         $logRow->execute([$source, $r['source_ref'], $uid, $cid, 'created']);
         $pdo->commit();
         if ($leader) {
             $credentials[] = [$r['first_name'] . ' ' . $r['last_name'], $r['title'] ?: $r['role'], $username, $password];
+        }
+        if ($loginsFh) {
+            fputcsv($loginsFh, [preg_replace('/\s+/', ' ', trim("{$r['first_name']} {$r['middle_name']} {$r['last_name']}")), $r['title'] ?: $r['role'],
+                                $r['phone'], $username, $password], ',', '"', '');
+            fflush($loginsFh);
         }
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -266,6 +299,9 @@ foreach ($plan['create'] as $r) {
     }
 }
 
+if ($loginsFh) {
+    fclose($loginsFh);
+}
 out('');
 out('Done: ' . (count($plan['create']) - $failed + count($plan['link'])) . ' imported or filled in, ' . $failed . ' failed' . ($failed ? ' (run the same command again after fixing; finished rows are skipped)' : '') . '.');
 if ($credentials) {
@@ -274,5 +310,9 @@ if ($credentials) {
     foreach ($credentials as [$name, $title, $user, $pw]) {
         out(sprintf('  %-22s %-18s username %-16s password %s', $name, $title, $user, $pw));
     }
+}
+if ($loginsFile) {
+    out('');
+    out("Every new member's login is in $loginsFile (mode 600). Copy it off the server, then delete it.");
 }
 exit($failed ? 1 : 0);
