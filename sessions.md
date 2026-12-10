@@ -4,6 +4,21 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Member import: logins for every member, join dates
+
+**Branch:** `feat/import-all-logins`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** a new group (Marafiki Daima, 412 members from an M-Koba list) wants every member to have a login, not only the leaders, handed out on a printed list for now (SMS later). The list also carries each member's join date.
+
+**What changed:**
+- `bin/import_members.php --all-logins`: every new member gets a password they can type (`vk_import_readable_password()`: 4 letters + 4 digits, no look-alikes); every new login (leaders too) is written to `<source>_logins_<time>.csv` next to `--file`, mode 600, opened before the first login is made and never overwritten. Without the flag nothing changes (leaders only).
+- `includes/member_list_import.php`: optional CSV column `joined` (YYYY-MM-DD, checked) → `customers.created_at` (the member's join date).
+
+**Tested:** dry run + commit on the local DB with made-up members (4 logins, every password verified, join dates set, repeated names got separate usernames), then the local tables restored. Unit suite green (2903 tests).
+
+---
+
 ## Session — 2026-12-09 — Rambirambi date can be picked (1 Jan 2025 to today)
 
 **Branch:** `fix/condolence-date`
