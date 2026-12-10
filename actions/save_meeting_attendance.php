@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/require_auth.php';  // audit B3
 require_once __DIR__ . '/../includes/require_csrf.php';  // audit H6
 require_once __DIR__ . '/../core/permissions.php';
 require_once __DIR__ . '/../includes/activity_logger.php';
+require_once __DIR__ . '/../includes/meeting_helpers.php';
 
 header('Content-Type: application/json');
 requirePermissionJson('edit', 'meetings'); // audit H3
@@ -18,9 +19,10 @@ if ($meeting_id <= 0) {
     exit;
 }
 
-// Full roster submitted, plus the subset marked present.
-$roster  = array_values(array_filter(array_map('intval', (array) ($_POST['member_ids'] ?? []))));
-$present = array_flip(array_map('intval', (array) ($_POST['present'] ?? [])));
+// Only the ticked members are posted (present[]); the list itself comes from the
+// database. Posting every member's id too used to send ~2 fields per member,
+// close to PHP's max_input_vars (1000) for a group of 400+: past it, PHP drops
+// fields silently and ticks would be lost (2026-12).
 
 try {
     $meeting = $pdo->prepare("SELECT id FROM meetings WHERE id = ?");
@@ -36,21 +38,28 @@ try {
         ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by = VALUES(marked_by)
     ");
 
-    $count = 0;
-    foreach ($roster as $mid) {
-        $status = isset($present[$mid]) ? 'present' : 'absent';
-        $upsert->execute([$meeting_id, $mid, $status, $user_id]);
-        $count++;
-    }
+    $roster = $pdo->query('SELECT c.customer_id FROM customers c WHERE ' . vk_meeting_roster_where('c'))->fetchAll(PDO::FETCH_COLUMN);
+    $plan = vk_attendance_plan($roster, $_POST['present'] ?? []);
 
-    logUpdate('Meetings', "Attendance ($count)", "MEETING#$meeting_id");
+    $pdo->beginTransaction();
+    foreach ($plan as $mid => $status) {
+        $upsert->execute([$meeting_id, $mid, $status, $user_id]);
+    }
+    $pdo->commit();
+    $count = count($plan);
+    $presentCount = count(array_filter($plan, static fn($s) => $s === 'present'));
+
+    logUpdate('Meetings', "Attendance ($presentCount/$count present)", "MEETING#$meeting_id");
 
     echo json_encode([
         'success' => true,
         'message' => $is_sw ? 'Mahudhurio yamehifadhiwa.' : 'Attendance saved.',
-        'present' => count(array_intersect_key($present, array_flip($roster))), // ticked members on the list
+        'present' => $presentCount, // ticked members on the list
         'total'   => $count,
     ]);
 } catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }
