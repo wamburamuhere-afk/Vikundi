@@ -1,0 +1,3 @@
+# Seen only by the groups' site (the portal site sets AllowOverride None for this
+# folder): the portal is never served from a group's address.
+Require all denied

@@ -264,3 +264,145 @@ if (!function_exists('vk_portal_claim_jti')) {
         }
     }
 }
+
+// ── who a group lets in through the portal (tenants.portal) ─────────────────
+
+if (!function_exists('vk_portal_access_modes')) {
+    /** off = not in the portal (the default), leaders = leaders only, all = every active login. */
+    function vk_portal_access_modes(): array
+    {
+        return ['off', 'leaders', 'all'];
+    }
+}
+
+if (!function_exists('vk_portal_access_mode')) {
+    /** A group's mode from its registry row (missing column or junk → off). */
+    function vk_portal_access_mode(?array $tenantRow): string
+    {
+        $m = (string) ($tenantRow['portal'] ?? 'off');
+        return in_array($m, vk_portal_access_modes(), true) ? $m : 'off';
+    }
+}
+
+if (!function_exists('vk_portal_is_leader')) {
+    /** A leader is anyone whose role is not a plain member (Chairperson, Secretary, Treasurer, Admin…). */
+    function vk_portal_is_leader(?string $roleName, ?string $userRole = null): bool
+    {
+        $r = strtolower(trim((string) $roleName));
+        if ($r === '') {
+            $r = strtolower(trim((string) $userRole));
+        }
+        return $r !== '' && !in_array($r, ['member', 'mwanachama', 'user'], true);
+    }
+}
+
+if (!function_exists('vk_portal_role_allowed')) {
+    /** May someone with this role use the portal for a group in this mode? */
+    function vk_portal_role_allowed(string $mode, ?string $roleName, ?string $userRole = null): bool
+    {
+        return $mode === 'all' || ($mode === 'leaders' && vk_portal_is_leader($roleName, $userRole));
+    }
+}
+
+if (!function_exists('vk_portal_filter_users')) {
+    /** The logins a group's mode lets into the directory (rows with 'role' and optional 'user_role'). */
+    function vk_portal_filter_users(array $users, string $mode): array
+    {
+        return array_values(array_filter($users, static fn($u) => vk_portal_role_allowed($mode, $u['role'] ?? null, $u['user_role'] ?? null)));
+    }
+}
+
+// ── portal accounts: passwords, codes, limits ───────────────────────────────
+
+if (!function_exists('vk_portal_password_problem')) {
+    /** Why a new portal password is not acceptable, or null. Kept simple for phone users. */
+    function vk_portal_password_problem(string $pw, string $phone = ''): ?string
+    {
+        if (strlen($pw) < 6) {
+            return 'short';
+        }
+        if (strlen($pw) > 72) {
+            return 'long'; // bcrypt reads only 72 bytes
+        }
+        $digits = preg_replace('/\D/', '', $pw);
+        if (preg_match('/^(.)\1+$/', $pw) || in_array($pw, ['123456', '1234567', '12345678', '654321', 'password', 'nenosiri', 'qwerty'], true)) {
+            return 'weak';
+        }
+        if ($phone !== '' && strlen($digits) >= 6 && (str_contains($phone, $digits) || str_contains('0' . substr($phone, 3), $digits))) {
+            return 'phone';
+        }
+        return null;
+    }
+}
+
+if (!function_exists('vk_portal_password_message')) {
+    function vk_portal_password_message(string $why, bool $sw = true): string
+    {
+        $m = [
+            'short' => ['Nenosiri liwe na angalau herufi au namba 6.', 'Use at least 6 characters.'],
+            'long'  => ['Nenosiri ni refu mno.', 'That password is too long.'],
+            'weak'  => ['Nenosiri hilo ni rahisi kubahatisha. Chagua jingine.', 'That password is too easy to guess. Choose another.'],
+            'phone' => ['Usitumie namba yako ya simu kama nenosiri.', 'Do not use your phone number as the password.'],
+            'match' => ['Manenosiri mawili hayafanani.', 'The two passwords do not match.'],
+        ];
+        return ($m[$why] ?? $m['weak'])[$sw ? 0 : 1];
+    }
+}
+
+if (!function_exists('vk_portal_new_code')) {
+    /** A 6-digit SMS code. */
+    function vk_portal_new_code(): string
+    {
+        return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    }
+}
+
+if (!function_exists('vk_portal_code_limits')) {
+    /**
+     * Can another SMS code be sent? Counts are of codes already sent.
+     *
+     * @return ?string null = yes; 'wait' (under a minute since the last), 'phone_hour', 'phone_day', 'ip_hour'
+     */
+    function vk_portal_code_limits(int $phoneLastHour, int $phoneLastDay, int $ipLastHour, ?int $secondsSinceLast): ?string
+    {
+        if ($secondsSinceLast !== null && $secondsSinceLast < 60) {
+            return 'wait';
+        }
+        if ($phoneLastHour >= 3) {
+            return 'phone_hour';
+        }
+        if ($phoneLastDay >= 6) {
+            return 'phone_day';
+        }
+        if ($ipLastHour >= 15) {
+            return 'ip_hour';
+        }
+        return null;
+    }
+}
+
+if (!function_exists('vk_portal_after_failed_login')) {
+    /** [failed_attempts, locked_until unix|null] after one more wrong password: 5 → locked 15 minutes. */
+    function vk_portal_after_failed_login(int $failedSoFar, int $now): array
+    {
+        $n = $failedSoFar + 1;
+        return $n >= 5 ? [0, $now + 900] : [$n, null];
+    }
+}
+
+if (!function_exists('vk_portal_mask_phone')) {
+    /** 255712345678 → 0712 *** 678 (shown back to the person). */
+    function vk_portal_mask_phone(string $phone): string
+    {
+        return strlen($phone) === 12 ? '0' . substr($phone, 3, 3) . ' *** ' . substr($phone, -3) : '***';
+    }
+}
+
+if (!function_exists('vk_portal_code_sms')) {
+    function vk_portal_code_sms(string $code, string $purpose): string
+    {
+        return $purpose === 'reset'
+            ? "Vikundi: namba yako ya kubadilisha nenosiri ni $code. Inaisha baada ya dakika 10. Usimpe mtu yeyote."
+            : "Vikundi: namba yako ya kuthibitisha ni $code. Inaisha baada ya dakika 10. Usimpe mtu yeyote.";
+    }
+}

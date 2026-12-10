@@ -28,7 +28,7 @@ if (!function_exists('vk_tenant_reserved_subdomains')) {
     {
         // 'demo' is not reserved: the demo site is the group `demo` on the
         // shared server (moved 2026-10-18).
-        return ['www', 'admin', 'api', 'app', 'staging', 'mail', 'smtp', 'ftp', 'test', 'dev', 'static', 'cdn'];
+        return ['www', 'admin', 'api', 'app', 'staging', 'mail', 'smtp', 'ftp', 'test', 'dev', 'static', 'cdn', 'portal', 'groups'];
     }
 }
 

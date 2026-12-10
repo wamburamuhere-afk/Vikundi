@@ -7,7 +7,9 @@
  *   php /srv/vikundi/app/bin/portal_sync.php            refresh every active group
  *   php /srv/vikundi/app/bin/portal_sync.php --dry-run  print what it would write, write nothing
  *
- * For each active group: its ACTIVE logins with a usable mobile number. A phone used
+ * For each active group, as its portal setting allows (tenants.portal: off = nobody,
+ * leaders = leaders only, all = everyone; see bin/provision_tenant.php --portal):
+ * its ACTIVE logins with a usable mobile number. A phone used
  * by several logins in the same group is left out for that group (they keep the
  * group's own login). Only phone, user_id, name and role cross into the registry.
  *
@@ -74,15 +76,19 @@ foreach ($active as $row) {
             $failed++;
             continue;
         }
-        $users = $db->query("
-            SELECT u.user_id, u.phone,
+        $mode = vk_portal_access_mode($row);
+        $users = $mode === 'off' ? [] : $db->query("
+            SELECT u.user_id, u.phone, u.user_role,
                    TRIM(CONCAT_WS(' ', u.first_name, u.last_name)) AS name,
                    COALESCE(r.role_name, u.user_role, '') AS role
               FROM users u
          LEFT JOIN roles r ON r.role_id = u.role_id
              WHERE u.status = 'active'
         ")->fetchAll();
+        // Shared phones are judged on ALL active logins, then the mode filters who shows.
         [$rows, $shared] = vk_portal_directory_rows($users);
+        $allowed = array_column(vk_portal_filter_users($users, $mode), 'user_id');
+        $rows = array_values(array_filter($rows, static fn($r) => in_array($r['user_id'], $allowed, false)));
         if (!$dry) {
             // Replace this group's rows in one go: someone who left or changed phone drops out.
             $reg->beginTransaction();
@@ -92,8 +98,8 @@ foreach ($active as $row) {
             }
             $reg->commit();
         }
-        out(sprintf('%s: %d in the directory, %d shared phone(s) left out%s',
-            $row['subdomain'], count($rows), count($shared), $dry ? ' [dry run, nothing written]' : ''));
+        out(sprintf('%s [%s]: %d in the directory, %d shared phone(s) left out%s',
+            $row['subdomain'], $mode, count($rows), count($shared), $dry ? ' [dry run, nothing written]' : ''));
     } catch (Throwable $e) {
         if ($reg->inTransaction()) {
             $reg->rollBack();

@@ -51,6 +51,8 @@ RewriteRule ^ - [R=404,L]
 # The super-admin panel's code is served only by its own site
 # (admin.vikundi..., document root superadmin/public). Never from a group's address.
 RewriteRule ^superadmin(/|$) - [R=404,L]
+# Same for the central portal (vikundi.bjptechnologies.co.tz, document root portal/public).
+RewriteRule ^portal(/|$) - [R=404,L]
 
 # 1. Force Redirect .php to clean URL (page files only — NOT api/ajax/actions)
 # Use REQUEST_URI so the check works in subdirectory installs (e.g. /vikundi/api/...

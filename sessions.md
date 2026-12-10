@@ -4,6 +4,24 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-10 — Portal Release 2: the portal site and per-group access
+
+**Branch:** `feat/portal-site`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** one login for all groups, the part people use. Decided with the boss: UKUU = leaders only for now, Marafiki Daima = all members; other groups off until chosen.
+
+**What changed:**
+- `tenants.portal` (`off`/`leaders`/`all`, default off) — `database/control/add_portal_site.sql` (+ `schema.sql`), set with `bin/provision_tenant.php --portal=<g> --access=…` (audited). Its own column because `features` is rewritten whole by the loans/shares switch.
+- `bin/portal_sync.php`: lists only who the group's setting allows (shared phones still judged on all active logins). `sso.php`: re-checks the setting and the person's role at login (a UKUU member is refused even with a valid ticket).
+- `includes/portal.php`: access rules (leader = any role but Member), password rules, 6-digit codes, SMS limits, lockout, masked phone, SMS text.
+- `portal/` (new site, no JavaScript, strict CSP, CSRF, own session 30 min idle / 12 h): phone → password, or SMS code (first time / forgot) → set password → "Vikundi Vyangu" → Open → group `/sso`. Registry tables `portal_accounts`, `portal_codes` (hashed, 10 min, 5 tries), `portal_audit`; MySQL login `vikundi_portal` with column-level read on tenants. SMS via BJP's NextSMS account (not the group's bundle).
+- `deploy/apache/vikundi-portal.conf`, `deploy/portal_site.example.php`; `.htaccess` + `portal/.htaccess`: never served from a group address; `portal`/`groups` reserved subdomains.
+
+**Tests:** `PortalSiteTest` (11); `PortalTest`, `AdminRequestsTest` updated; full suite green (2967). Local, two servers + throwaway registry, codes logged: unknown/bad phone, missing CSRF, wrong code, weak password, setup → groups → Open → logged into the group; reuse refused; leaders-only refuses a member at /sso; sign-out; 5 wrong passwords → locked (right password refused while locked); forgot password → new password, old one fails; resend within a minute refused; leaders/off sync; English switch. Local data restored, scratch tables dropped.
+
+---
+
 ## Session — 2026-12-10 — Portal Release 1: phone directory and one-click login check
 
 **Branch:** `feat/portal-directory-sso`
