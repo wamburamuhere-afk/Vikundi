@@ -102,11 +102,12 @@ final class ExpensesApiTest extends TestCase
         $this->assertSame(['edit' => false, 'review' => false, 'approve' => false, 'mark_paid' => false], $a);
     }
 
-    public function testLeadershipMayEditAPendingOrReviewedExpenseNotApprovedOrPaid(): void
+    public function testLeadershipMayEditOnlyAPendingExpense(): void
     {
+        // Pending only, the web's rule since 2026-12 (includes/expense_edit.php).
         $auth = self::auth(true);
         $this->assertTrue(vk_api_expenses_actions($auth, 'pending')['edit']);
-        $this->assertTrue(vk_api_expenses_actions($auth, 'reviewed')['edit']);
+        $this->assertFalse(vk_api_expenses_actions($auth, 'reviewed')['edit']);
         $this->assertFalse(vk_api_expenses_actions($auth, 'approved')['edit']);
         $this->assertFalse(vk_api_expenses_actions($auth, 'paid')['edit']);
     }
@@ -217,11 +218,13 @@ final class ExpensesApiTest extends TestCase
 
     public function testScopeFiltersToWholeOrgOrMemberCharged(): void
     {
+        // A Makato expense (charged to many members) has no member_id but has
+        // general_expense_members lines: it counts as member-charged.
         [$whereGeneral] = vk_api_expenses_filters(['scope' => 'general'], 'ge');
-        $this->assertSame(['ge.member_id IS NULL'], $whereGeneral);
+        $this->assertSame(['(ge.member_id IS NULL AND NOT EXISTS (SELECT 1 FROM general_expense_members gmg WHERE gmg.expense_id = ge.id))'], $whereGeneral);
 
         [$whereMember] = vk_api_expenses_filters(['scope' => 'member'], 'ge');
-        $this->assertSame(['ge.member_id IS NOT NULL'], $whereMember);
+        $this->assertSame(['(ge.member_id IS NOT NULL OR EXISTS (SELECT 1 FROM general_expense_members gmx WHERE gmx.expense_id = ge.id))'], $whereMember);
     }
 
     public function testNoFiltersMeansNoConditions(): void
@@ -264,12 +267,11 @@ final class ExpensesApiTest extends TestCase
 
     // ── the paid-edit fix ─────────────────────────────────────────────────────
 
-    public function testEditIsRefusedOnApprovedOrPaidNotJustApproved(): void
+    public function testEditIsPendingOnlyLikeTheWeb(): void
     {
-        $this->assertStringContainsString(
-            "in_array(\$row['status'], ['approved', 'paid'], true)",
-            self::code('api/v1/expenses_detail.php')
-        );
+        $code = self::code('api/v1/expenses_detail.php');
+        $this->assertStringContainsString("if (!vk_expense_editable(\$row['status'])) {", $code);
+        $this->assertStringContainsString("WHERE id = ? AND status = 'pending'", $code);
     }
 
     public function testTheWebEditEndpointWasAlsoFixedToBlockPaid(): void
@@ -289,7 +291,7 @@ final class ExpensesApiTest extends TestCase
     {
         $code  = self::code('api/v1/expenses.php');
         $gate  = strpos($code, "vk_api_require_permission(\$auth, 'view', 'expenses')");
-        $query = strpos($code, 'FROM general_expenses');
+        $query = strpos($code, '$pdo->prepare(');
         $this->assertNotFalse($gate);
         $this->assertNotFalse($query);
         $this->assertLessThan($query, $gate);

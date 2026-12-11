@@ -16,6 +16,7 @@
 
 require_once __DIR__ . '/../../includes/api_bootstrap.php';
 require_once __DIR__ . '/../../includes/api_reports.php';
+require_once __DIR__ . '/../../includes/expense_categories.php'; // Makato lines
 
 vk_api_cors();
 vk_api_require_method(['GET']);
@@ -48,6 +49,9 @@ $standing = cs_standing($sched['opening'], $sched['new_money'], $expected);
 
 $condolences = vk_api_reports_condolences($pdo, $memberId);
 
+// Makato: approved expenses charged to this member (AGM, Uniform…), as on the web statement.
+$makato = vk_member_deduction_lines($pdo, $memberId);
+
 vk_api_ok([
     'as_of'  => $asOf->format('Y-m'),
     'member' => vk_api_reports_member_details($member),
@@ -67,6 +71,16 @@ vk_api_ok([
     'condolences' => [
         'total' => array_sum(array_column($condolences, 'amount')),
         'items' => array_map('vk_api_reports_condolence_row', $condolences),
+    ],
+    'deductions' => [
+        'total' => round(array_sum(array_map('floatval', array_column($makato, 'amount'))), 2),
+        'items' => array_map(static fn(array $m): array => [
+            'expense_id'   => (int) $m['id'],
+            'expense_date' => (string) $m['expense_date'],
+            'category'     => vk_gec_label($m['category'] ?? null, $m['subcategory'] ?? null),
+            'description'  => (string) $m['description'],
+            'amount'       => (float) $m['amount'],
+        ], $makato),
     ],
     'calendar' => $grid,
     'summary'  => $summary,

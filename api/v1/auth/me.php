@@ -17,6 +17,7 @@
 
 require_once __DIR__ . '/../../../includes/api_bootstrap.php';
 require_once __DIR__ . '/../../../includes/roles.php';
+require_once __DIR__ . '/../../../includes/features.php'; // vk_features_current()
 
 vk_api_cors();
 vk_api_require_method(['GET']);
@@ -97,4 +98,7 @@ vk_api_ok([
         'is_leadership' => $isLeadership,
     ],
     'permissions' => $permissions,
+    // Which optional features this group has on (loans, shares, dividends). Hide
+    // a feature's screens when false. Same object as GET /features.
+    'features'    => vk_features_current(),
 ]);

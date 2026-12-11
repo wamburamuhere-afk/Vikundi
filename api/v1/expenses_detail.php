@@ -9,11 +9,9 @@
  * never captures one), so it is always shown from the row's own
  * paid_by/paid_at columns rather than the workflow_signatures table.
  *
- * EDIT REFUSES 'approved' AND 'paid', not just 'approved'.
- * api/update_general_expense.php only checked `=== 'approved'`, so a paid
- * expense — money that has already left the account — could still be
- * silently edited. Fixed here as the more correct rule; flagged for the web
- * file too.
+ * EDIT IS PENDING ONLY, the web's rule (includes/expense_edit.php). For a
+ * Makato expense (charged to many members) `amount` is PER MEMBER and the
+ * total becomes amount × members, as on the web.
  */
 
 require_once __DIR__ . '/../../includes/api_bootstrap.php';
@@ -29,52 +27,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'PUT') {
     vk_api_require_permission($auth, 'edit', 'expenses');
 
     $row = vk_api_expenses_load($pdo, $id);
-    if (in_array($row['status'], ['approved', 'paid'], true)) {
-        vk_api_error(
-            409,
-            'not_editable',
-            "An expense that is {$row['status']} can no longer be edited."
-        );
+    // Pending only, the same rule as the web (includes/expense_edit.php): once
+    // reviewed, the checker has seen it, so it is rejected or deleted instead.
+    if (!vk_expense_editable($row['status'])) {
+        vk_api_error(409, 'not_editable', 'Only a pending expense can be edited.');
     }
 
     $body = vk_api_body();
-    $sets = [];
-    $vals = [];
-
-    if (array_key_exists('description', $body)) {
-        $description = trim((string) $body['description']);
-        if ($description === '') {
-            vk_api_error(422, 'description_required', 'description cannot be empty.');
-        }
-        $sets[] = 'description = ?';
-        $vals[] = $description;
-    }
-    if (array_key_exists('amount', $body)) {
-        $sets[] = 'amount = ?';
-        $vals[] = vk_api_expenses_amount($body['amount']);
-    }
-    if (array_key_exists('expense_date', $body)) {
-        $date = trim((string) $body['expense_date']);
-        $d = DateTime::createFromFormat('Y-m-d', $date);
-        if (!$d || $d->format('Y-m-d') !== $date) {
-            vk_api_error(422, 'invalid_date', 'expense_date must be in YYYY-MM-DD format.');
-        }
-        $sets[] = 'expense_date = ?';
-        $vals[] = $date;
-    }
-
-    if (!$sets) {
+    if (!array_intersect(['description', 'amount', 'expense_date'], array_keys($body))) {
         vk_api_error(422, 'no_fields', 'Nothing to update — send at least one of description, amount, expense_date.');
     }
 
-    $vals[] = $id;
-    $pdo->prepare('UPDATE general_expenses SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
+    // Unsent fields keep their value; the whole result is checked like the web form.
+    $lines = (int) ($row['charged_count'] ?? 0);
+    [$values, $why] = vk_expense_edit_check('general', [
+        'expense_date' => $body['expense_date'] ?? $row['expense_date'],
+        // Makato: `amount` is per member, as when it was created.
+        'amount'       => $body['amount'] ?? ($lines > 0 ? $row['amount_each'] : $row['amount']),
+        'description'  => $body['description'] ?? $row['description'],
+    ], false);
+    if ($why !== null) {
+        vk_api_error(422, 'invalid_fields', $why);
+    }
+
+    $total = $lines > 0 ? round($values['amount'] * $lines, 2) : $values['amount'];
+    $pdo->beginTransaction();
+    try {
+        // Guarded by the status too, so an expense reviewed meanwhile is not changed.
+        $up = $pdo->prepare("UPDATE general_expenses SET expense_date = ?, amount = ?, description = ? WHERE id = ? AND status = 'pending'");
+        $up->execute([$values['expense_date'], $total, $values['description'], $id]);
+        if ($lines > 0) {
+            $pdo->prepare('UPDATE general_expense_members SET amount = ? WHERE expense_id = ?')->execute([$values['amount'], $id]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 
     $_SESSION['user_id'] = (int) $auth['user_id'];
     logUpdate('General Expenses', 'Expense #' . $id . ' edited', 'EXPENSE#' . $id, (int) $auth['user_id']);
 
     $updated = vk_api_expenses_row(vk_api_expenses_load($pdo, $id));
     $updated['actions'] = vk_api_expenses_actions($auth, $updated['status']);
+    $updated['charged_members'] = vk_api_expenses_charged_members($pdo, $id);
 
     vk_api_ok(['expense' => $updated, 'message' => 'Expense updated.']);
 }
@@ -84,6 +82,7 @@ vk_api_require_permission($auth, 'view', 'expenses');
 $loaded = vk_api_expenses_load($pdo, $id);
 $expense = vk_api_expenses_row($loaded);
 $expense['actions'] = vk_api_expenses_actions($auth, $expense['status']);
+$expense['charged_members'] = vk_api_expenses_charged_members($pdo, $id);
 
 $signatures = getWorkflowSignatures($pdo, 'general_expense', $id);
 $trail = [];

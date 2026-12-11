@@ -4,6 +4,26 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-12 — App API catch-up: features, expenses/Makato, batch approval, meetings, SMS
+
+**Branch:** `feat/app-api-catchup`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** the mobile API was finished on 9 Sept; the web gained features since. These are the ones UKUU and Marafiki Daima use (Loans/Shares/Dividends are off for them, so not now).
+
+**What changed (all under `api/v1`, documented in `docs/APP_API_DECEMBER_2026.md`):**
+- Features: `GET /features`; `/auth/me` returns `features`.
+- Expenses: `GET /expenses/categories`; `POST /expenses` takes `category_id`, `subcategory_id`, `member_ids` (Makato, amount per member); rows carry category and Makato fields, detail lists `charged_members`; `category_id` filter, `member_id`/`scope` include Makato. `PUT /expenses/{id}` is now Pending only (the web's rule), Makato amount per member. `PUT /condolences/{id}` new (Pending only, Rambirambi date rule). `GET /member-statement/{id}` has `deductions`.
+- Contributions: `POST /contributions/batch` (review/approve up to 200, same rules as the web's batch).
+- Meetings: detail has `attendees` (present only, A–Z) and `documents`; attendance takes `present_ids` (others absent, as on the web); `GET`/`POST /meetings/{id}/documents` (multipart upload).
+- SMS: `GET /sms/balance`, `GET /sms/audience`, `POST /sms` takes `audience` (all/owing/leaders) and returns `reason`.
+- `docs/API.md`: points to the update; group URLs are `<group>.vikundi…` (the bare domain is the portal).
+- Tests: `tests/Unit/AppApiCatchupTest.php`; `ExpensesApiTest`, `CondolencesApiTest` updated to the pending-only rule. Driven locally against a copy of the database (then restored).
+
+**Server step:** none.
+
+---
+
 ## Session — 2026-12-11 — Treasurer can view members (and can be made view-only)
 
 **Branch:** `fix/treasurer-view-members`

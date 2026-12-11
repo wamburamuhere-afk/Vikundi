@@ -111,4 +111,8 @@ vk_api_ok([
     'meeting'    => $meeting,
     'attendance' => array_map('vk_api_meetings_roster_row', $roster),
     'summary'    => vk_attendance_summary(array_map(static fn(array $r): array => ['status' => $r['att_status']], $roster)),
+    // Who attended, A–Z and numbered (the web's "Waliohudhuria" list).
+    'attendees'  => vk_api_meetings_attendees($roster),
+    // Attached documents this caller may open; download each via download_path.
+    'documents'  => vk_api_meetings_documents($pdo, $auth, $id),
 ]);

@@ -240,3 +240,97 @@ if (!function_exists('vk_api_meetings_save_attendance')) {
         return count($entries);
     }
 }
+
+if (!function_exists('vk_api_meetings_attendees')) {
+    /**
+     * Who attended: only the members marked present, A–Z, numbered from 1 — the
+     * "Waliohudhuria" list on the web meeting page (UKUU: the ticks were lost
+     * among 400+ names). $roster is vk_api_meetings_roster() output.
+     */
+    function vk_api_meetings_attendees(array $roster): array
+    {
+        $present = array_values(array_filter($roster, static fn(array $r): bool => ($r['att_status'] ?? '') === 'present'));
+        usort($present, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
+        $out = [];
+        foreach ($present as $i => $r) {
+            $name = trim((string) $r['name']);
+            $out[] = [
+                'no'        => $i + 1,
+                'member_id' => (int) $r['customer_id'],
+                'name'      => $name !== '' ? $name : ('Member #' . (int) $r['customer_id']),
+            ];
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('vk_api_meetings_save_present')) {
+    /**
+     * The web's way (actions/save_meeting_attendance.php): send only the members
+     * who attended; everyone else on the list is marked absent. Ids not on the
+     * list are ignored. Returns [present, total].
+     */
+    function vk_api_meetings_save_present(PDO $pdo, int $meetingId, $presentIds, int $userId): array
+    {
+        $roster = $pdo->query('SELECT c.customer_id FROM customers c WHERE ' . vk_meeting_roster_where('c'))->fetchAll(PDO::FETCH_COLUMN);
+        $plan = vk_attendance_plan($roster, is_array($presentIds) ? $presentIds : []);
+        $upsert = $pdo->prepare(
+            'INSERT INTO meeting_attendance (meeting_id, member_id, status, marked_by)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by = VALUES(marked_by)'
+        );
+        $pdo->beginTransaction();
+        try {
+            foreach ($plan as $mid => $status) {
+                $upsert->execute([$meetingId, $mid, $status, $userId]);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        return [count(array_filter($plan, static fn($st) => $st === 'present')), count($plan)];
+    }
+}
+
+if (!function_exists('vk_api_meetings_document_row')) {
+    /** A meeting document for the app. Never includes file_path: download via /documents/{id}/download. */
+    function vk_api_meetings_document_row(array $d): array
+    {
+        return [
+            'id'                => (int) $d['id'],
+            'name'              => (string) $d['document_name'],
+            'original_filename' => (string) $d['original_filename'],
+            'file_type'         => (string) $d['file_type'],
+            'file_size'         => (int) $d['file_size'],
+            'uploaded_at'       => !empty($d['uploaded_at']) ? date(DATE_ATOM, strtotime((string) $d['uploaded_at'])) : null,
+            'download_path'     => '/api/v1/documents/' . (int) $d['id'] . '/download',
+        ];
+    }
+}
+
+if (!function_exists('vk_api_meetings_documents')) {
+    /**
+     * The documents attached to a meeting that THIS caller may open — the same
+     * access rule as the web meeting page and the document library
+     * (includes/document_access.php).
+     */
+    function vk_api_meetings_documents(PDO $pdo, array $auth, int $meetingId): array
+    {
+        require_once __DIR__ . '/document_access.php';
+        $st = $pdo->prepare("SELECT * FROM documents WHERE related_type = 'meeting' AND related_id = ? ORDER BY uploaded_at DESC, id DESC");
+        $st->execute([$meetingId]);
+        $uid = (int) $auth['user_id'];
+        $isAdmin = vk_api_is_admin((int) $auth['role_id']);
+        $isLeader = $isAdmin || vk_api_can($auth, 'edit', 'library') || vk_api_can($auth, 'edit', 'document_library');
+        $out = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $d) {
+            if (vk_user_can_access_document($d, $uid, $isAdmin, $isLeader)) {
+                $out[] = vk_api_meetings_document_row($d);
+            }
+        }
+        return $out;
+    }
+}
