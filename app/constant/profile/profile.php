@@ -23,9 +23,12 @@ $role_stmt = $pdo->prepare("SELECT r.role_name FROM users u JOIN roles r ON u.ro
 $role_stmt->execute([$_SESSION['user_id']]);
 $user_role = $role_stmt->fetchColumn() ?: 'user';
 
-// Only admins/leaders can view other profiles
-$viongozi_roles = ['Admin', 'Chairperson', 'Mwenyekiti', 'Secretary', 'Katibu'];
-if (!$is_own_profile && !in_array($user_role, $viongozi_roles)) {
+// Only leadership (Admin, Chairperson, Secretary, Treasurer) or anyone who can
+// edit members may open another member's profile. Viewing and editing are
+// separate: $can_edit_profile above decides whether the Edit form is offered.
+// (A fixed name list here once left out the Treasurer, who was bounced to the
+// dashboard on both View and Edit.)
+if (!$is_own_profile && !canViewOtherProfiles()) {
     header("Location: " . getUrl('dashboard') . "?error=Ufikiaji Umekataliwa");
     exit();
 }
@@ -778,7 +781,7 @@ require_once 'header.php';
             // Dynamic Back Button Logic
             $back_url = ($ref === 'approvals') ? getUrl('member_approvals') : getUrl('customers');
             ?>
-            <?php if (($is_own_profile || in_array($user_role, $viongozi_roles)) && $can_edit_profile): // roles: members can't edit ?>
+            <?php if (($is_own_profile || canViewOtherProfiles()) && $can_edit_profile): // roles: members can't edit ?>
                 <a href="?id=<?= $view_user_id ?>&edit=1&ref=<?= htmlspecialchars($ref) ?>" class="btn btn-primary shadow-sm d-print-none">
                     <i class="bi bi-pencil-square"></i> <?= ($_SESSION['preferred_language'] ?? 'en') === 'sw' ? 'HARIRI TAARIFA' : 'EDIT PROFILE' ?>
                 </a>

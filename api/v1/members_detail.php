@@ -46,7 +46,8 @@ if ($memberId <= 0) {
 
 $canEditMembers  = vk_api_can($auth, 'edit', 'customers');
 $isAdmin         = vk_role_is_admin($auth['role_id'], $auth['user']['user_role'] ?? null);
-$canSeeSensitive = $isAdmin || $canEditMembers;
+$canSeeSensitive = $isAdmin || $canEditMembers
+    || vk_role_is_leadership($auth['role_id'], $auth['user']['user_role'] ?? null);
 
 $ownMemberId = vk_api_member_id($auth['user_id']);
 $isSelf      = $ownMemberId > 0 && $ownMemberId === $memberId;

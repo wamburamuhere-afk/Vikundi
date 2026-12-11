@@ -4,6 +4,23 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-11 — Treasurer can view members (and can be made view-only)
+
+**Branch:** `fix/treasurer-view-members`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** a Treasurer (UKUU) who opened a member with View or Edit was sent back to the dashboard. `profile.php` let only a fixed role-name list (Admin, Chairperson, Mwenyekiti, Secretary, Katibu) open another member's profile; the Treasurer wasn't on it. The client wants the Treasurer to see member details but not edit them.
+
+**What changed:**
+- `core/permissions.php`: `isLeadership()` (Admin/Chairperson/Secretary/Treasurer, by id or name, same rule as the dashboard) and `canViewOtherProfiles()` (leadership or "edit members"). `canSeeMemberSensitiveData()` now also says yes for leadership, so a view-only Treasurer still sees full details.
+- `app/constant/profile/profile.php`: the fixed list replaced by `canViewOtherProfiles()`. Editing still needs `canEdit('customers')` (unchanged).
+- `api/v1/members.php`, `members_detail.php`, `members_dormant.php`: leadership sees full member data in the app too. Editing through the API still needs the permission.
+- Tests: `tests/Unit/TreasurerViewMembersTest.php`; `MembersApiTest` accepts the leadership check.
+
+**To make the Treasurer view-only (per group, no code):** Settings → Permissions → Treasurer → Members: untick Edit. That also removes Change Status, Registration No., Entrance fee and editing member documents for them.
+
+---
+
 ## Session — 2026-12-11 — Portal Release 4: the app API (phone sign-in for the mobile app)
 
 **Branch:** `feat/portal-app-api`

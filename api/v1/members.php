@@ -41,11 +41,11 @@ vk_api_require_permission($auth, 'view', 'customers');
 // -----------------------------------------------------------------------------
 // May this caller see sensitive fields?
 //
-// Mirrors core/permissions.php::canSeeMemberSensitiveData(): admins, plus anyone
-// who may edit members. Expressed against the token's role rather than
+// Mirrors core/permissions.php::canSeeMemberSensitiveData(): leadership (admin,
+// chairperson, secretary, treasurer), plus anyone who may edit members. Expressed against the token's role rather than
 // $_SESSION, because the API has no session.
 // -----------------------------------------------------------------------------
-$canSeeSensitive = vk_role_is_admin($auth['role_id'], $auth['user']['user_role'] ?? null)
+$canSeeSensitive = vk_role_is_leadership($auth['role_id'], $auth['user']['user_role'] ?? null)
     || vk_api_can($auth, 'edit', 'customers');
 
 // The caller's own member record is always fully visible to them.
