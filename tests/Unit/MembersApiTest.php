@@ -99,14 +99,15 @@ class MembersApiTest extends TestCase
 
     /**
      * The masking decision must mirror core/permissions.php::canSeeMemberSensitiveData():
-     * admins, plus anyone who may edit members. A Treasurer can edit members and
-     * therefore sees contact details; an ordinary Member cannot and does not.
+     * leadership (admins and officers, which vk_role_is_leadership() includes),
+     * plus anyone who may edit members. A Treasurer sees contact details even
+     * when the group made them view-only; an ordinary Member does not.
      */
     #[DataProvider('memberListingEndpoints')]
     public function testSensitivityIsDecidedByAdminOrEditPermission(string $rel): void
     {
         $src = self::code($rel);
-        $this->assertStringContainsString('vk_role_is_admin(', $src);
+        $this->assertMatchesRegularExpression('/vk_role_is_(admin|leadership)\(/', $src);
         $this->assertMatchesRegularExpression(
             "/vk_api_can\(\\\$auth,\s*'edit',\s*'customers'\)/",
             $src,

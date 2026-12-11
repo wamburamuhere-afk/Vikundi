@@ -27,7 +27,7 @@ vk_api_require_method(['GET']);
 $auth = vk_api_require_auth();
 vk_api_require_permission($auth, 'view', 'customers');
 
-$canSeeSensitive = vk_role_is_admin($auth['role_id'], $auth['user']['user_role'] ?? null)
+$canSeeSensitive = vk_role_is_leadership($auth['role_id'], $auth['user']['user_role'] ?? null)
     || vk_api_can($auth, 'edit', 'customers');
 $ownUserId = $auth['user_id'];
 
