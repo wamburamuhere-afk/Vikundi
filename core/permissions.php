@@ -289,16 +289,49 @@ function canMarkPaid(): bool
 }
 
 /**
+ * Is the current user part of the group's leadership: Admin/Chairperson, or an
+ * officer (Secretary, Treasurer)? Read from the session, by id or by name, using
+ * the same rule as the dashboard (includes/roles.php::vk_role_is_leadership).
+ */
+function isLeadership(): bool
+{
+    require_once __DIR__ . '/../includes/roles.php';
+    if (isAdmin()) {
+        return true;
+    }
+    $roleId = isset($_SESSION['role_id']) ? (int) $_SESSION['role_id'] : null;
+    foreach (['role', 'user_role'] as $key) {
+        if (vk_role_is_leadership($roleId, isset($_SESSION[$key]) ? (string) $_SESSION[$key] : null)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * May the current user open another member's profile page? Leadership, or anyone
+ * granted "edit members". Ordinary Members see only their own profile.
+ */
+function canViewOtherProfiles(): bool
+{
+    return isLeadership() || canEdit('customers');
+}
+
+/**
  * May the current user see a member's sensitive details (phone, NIDA, email,
- * full address, financials, family/guarantor)? Yes for admin/chairperson and for
- * anyone who can edit members (secretary/treasurer), or when looking at their own
- * record. Ordinary view-only Members get the limited view of other members.
+ * full address, financials, family/guarantor)? Yes for leadership (admin,
+ * chairperson, secretary, treasurer), for anyone who can edit members, and when
+ * looking at their own record. Ordinary view-only Members get the limited view
+ * of other members.
+ *
+ * Seeing is not editing: a group may take "edit members" away from an officer
+ * (e.g. a view-only Treasurer) and they still read the full record.
  *
  * @param bool $isSelf True when the record being viewed belongs to the viewer.
  */
 function canSeeMemberSensitiveData($isSelf = false)
 {
-    return (bool) $isSelf || isAdmin() || canEdit('customers');
+    return (bool) $isSelf || isLeadership() || canEdit('customers');
 }
 
 /**
