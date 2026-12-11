@@ -8,9 +8,14 @@ else is edited except two long lists, which are marked with a `__note__` key tha
 exist in the real response.
 
 - **Demo (build against this):** `https://demo.vikundi.bjptechnologies.co.tz/api/v1`
-- **Production:** `https://vikundi.bjptechnologies.co.tz/api/v1`
+- **Each group:** `https://<group>.vikundi.bjptechnologies.co.tz/api/v1` (e.g. `ukuu`). The bare
+  `vikundi.bjptechnologies.co.tz` is the sign-in portal, not a group: see `docs/PORTAL_APP_API.md`.
 
-Same code on both. Demo has synthetic data and is safe to hit freely.
+Same code everywhere. Demo has synthetic data and is safe to hit freely.
+
+> **December 2026 update:** group features, expense categories and Makato, pending-only edits,
+> batch contribution approval, meeting attendees and documents, SMS audiences and balance.
+> See [`APP_API_DECEMBER_2026.md`](APP_API_DECEMBER_2026.md).
 
 ---
 
