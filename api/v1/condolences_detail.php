@@ -1,6 +1,8 @@
 <?php
 /**
  * GET /api/v1/condolences/{id} — one condolence case, with its approval trail.
+ * PUT /api/v1/condolences/{id} — edit expense_date / amount / description while
+ *     it is still Pending (api/update_death_expense.php, includes/expense_edit.php).
  *
  * Mirrors app/constant/accounts/death_expense_view.php.
  *
@@ -16,9 +18,42 @@ require_once __DIR__ . '/../../includes/api_bootstrap.php';
 require_once __DIR__ . '/../../includes/api_death_expenses.php';
 
 vk_api_cors();
-vk_api_require_method(['GET']);
+vk_api_require_method(['GET', 'PUT']);
 
 $auth = vk_api_require_auth();
+
+if ($_SERVER['REQUEST_METHOD'] === 'PUT') {
+    vk_api_require_permission($auth, 'edit', 'death_expenses');
+    $id  = (int) ($_GET['id'] ?? 0);
+    $cur = vk_api_death_load($pdo, $id);
+    if (!vk_expense_editable($cur['status'] ?? null)) {
+        vk_api_error(409, 'not_editable', 'Only a pending condolence can be edited.');
+    }
+    $body = vk_api_body();
+    if (!array_intersect(['description', 'amount', 'expense_date'], array_keys($body))) {
+        vk_api_error(422, 'no_fields', 'Nothing to update — send at least one of description, amount, expense_date.');
+    }
+    // Unsent fields keep their value. The date follows the Rambirambi rule
+    // (1 Jan 2025 to today), as on the web.
+    [$values, $why] = vk_expense_edit_check('death', [
+        'expense_date' => $body['expense_date'] ?? $cur['expense_date'],
+        'amount'       => $body['amount'] ?? $cur['amount'],
+        'description'  => $body['description'] ?? $cur['description'],
+    ], false);
+    if ($why !== null) {
+        vk_api_error(422, 'invalid_fields', $why);
+    }
+    $pdo->prepare("UPDATE death_expenses SET expense_date = ?, amount = ?, description = ? WHERE id = ? AND status = 'pending'")
+        ->execute([$values['expense_date'], $values['amount'], $values['description'], $id]);
+    $_SESSION['user_id'] = (int) $auth['user_id'];
+    logUpdate('Condolences', 'Condolence #' . $id . ': TSh ' . number_format((float) $cur['amount'], 0)
+        . ' → TSh ' . number_format($values['amount'], 0), 'DEXP#' . $id, (int) $auth['user_id']);
+
+    $own = vk_api_member_id((int) $auth['user_id']);
+    $updated = vk_api_death_row(vk_api_death_load($pdo, $id), $own);
+    $updated['actions'] = vk_api_death_actions($auth, $updated['status']);
+    vk_api_ok(['condolence' => $updated, 'message' => 'Changes saved.']);
+}
 
 $row = vk_api_death_load($pdo, (int) ($_GET['id'] ?? 0));
 $own = vk_api_member_id((int) $auth['user_id']);

@@ -10,6 +10,7 @@ require_once __DIR__ . '/death_expense_access.php'; // vk_death_leader_from() â€
 require_once __DIR__ . '/activity_logger.php';
 require_once __DIR__ . '/../core/workflow.php';   // assertReviewable(), assertApprovable(), signatures
 require_once __DIR__ . '/finance.php';            // getGroupFundBalance()
+require_once __DIR__ . '/expense_edit.php';       // only a Pending record is edited
 
 if (!function_exists('vk_api_death_statuses')) {
     /** The status enum, as the column declares it. */
@@ -124,6 +125,7 @@ if (!function_exists('vk_api_death_actions')) {
             && vk_api_can($auth, 'view', 'death_expenses');
 
         return [
+            'edit'    => vk_api_can($auth, 'edit', 'death_expenses') && vk_expense_editable($status),
             'review'  => $canReview  && $status === 'pending',
             'approve' => $canApprove && $status === 'reviewed',
         ];

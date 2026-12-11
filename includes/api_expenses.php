@@ -18,6 +18,59 @@ require_once __DIR__ . '/activity_logger.php';
 require_once __DIR__ . '/expense_helpers.php';    // vk_expense_member_id()
 require_once __DIR__ . '/../core/workflow.php';   // assertReviewable(), assertApprovable(), signatures
 require_once __DIR__ . '/finance.php';            // getGroupFundBalance()
+require_once __DIR__ . '/expense_categories.php'; // categories + expenses charged to members (Makato)
+require_once __DIR__ . '/expense_edit.php';       // only a Pending expense is edited
+
+if (!function_exists('vk_api_expenses_select')) {
+    /**
+     * The SELECT list for an expense row: the expense, its member's name, its
+     * category and sub-category names, and how many members it is charged to
+     * (0 = not a Makato expense). Needs `c` (customers), `gc`/`gs` (categories).
+     */
+    function vk_api_expenses_select(): string
+    {
+        return "ge.*,
+                TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name,
+                gc.name AS category_name, gs.name AS subcategory_name,
+                (SELECT COUNT(*) FROM general_expense_members gm WHERE gm.expense_id = ge.id) AS charged_count,
+                (SELECT MAX(gm.amount) FROM general_expense_members gm WHERE gm.expense_id = ge.id) AS amount_each";
+    }
+}
+
+if (!function_exists('vk_api_expenses_from')) {
+    /** FROM + joins matching vk_api_expenses_select(). */
+    function vk_api_expenses_from(): string
+    {
+        return 'FROM general_expenses ge
+                LEFT JOIN customers c ON c.customer_id = ge.member_id
+                LEFT JOIN general_expense_categories gc ON gc.id = ge.category_id
+                LEFT JOIN general_expense_categories gs ON gs.id = ge.subcategory_id';
+    }
+}
+
+if (!function_exists('vk_api_expenses_charged_members')) {
+    /** The members a Makato expense is charged to: [{member_id, name, amount}], A–Z. */
+    function vk_api_expenses_charged_members(PDO $pdo, int $expenseId): array
+    {
+        try {
+            $st = $pdo->prepare("SELECT gm.member_id, gm.amount,
+                                        TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS name
+                                   FROM general_expense_members gm
+                              LEFT JOIN customers c ON c.customer_id = gm.member_id
+                                  WHERE gm.expense_id = ?
+                               ORDER BY c.first_name, c.last_name, gm.member_id");
+            $st->execute([$expenseId]);
+            $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return []; // not migrated yet
+        }
+        return array_map(static fn(array $r): array => [
+            'member_id' => (int) $r['member_id'],
+            'name'      => (string) $r['name'],
+            'amount'    => (float) $r['amount'],
+        ], $rows);
+    }
+}
 
 if (!function_exists('vk_api_expenses_statuses')) {
     /** The status enum, as the column declares it. */
@@ -71,6 +124,19 @@ if (!function_exists('vk_api_expenses_row')) {
                 'id'   => $memberId,
                 'name' => trim((string) ($r['member_name'] ?? '')),
             ] : null,
+            'category'    => !empty($r['category_id']) ? [
+                'id'   => (int) $r['category_id'],
+                'name' => (string) ($r['category_name'] ?? ''),
+            ] : null,
+            'subcategory' => !empty($r['subcategory_id']) ? [
+                'id'   => (int) $r['subcategory_id'],
+                'name' => (string) ($r['subcategory_name'] ?? ''),
+            ] : null,
+            'category_label'     => vk_gec_label($r['category_name'] ?? null, $r['subcategory_name'] ?? null),
+            // Makato: charged to many members, one amount each. `amount` is then the total.
+            'charged_to_members' => (int) ($r['charged_count'] ?? 0) > 0,
+            'charged_count'      => (int) ($r['charged_count'] ?? 0),
+            'amount_each'        => (int) ($r['charged_count'] ?? 0) > 0 ? (float) $r['amount_each'] : null,
             'created_at'  => !empty($r['created_at'])
                 ? date(DATE_ATOM, strtotime((string) $r['created_at'])) : null,
             'reviewed_at' => !empty($r['reviewed_at'])
@@ -93,7 +159,7 @@ if (!function_exists('vk_api_expenses_actions')) {
         $canMarkPaid = vk_api_is_admin((int) ($auth['role_id'] ?? 0)) || vk_api_expenses_may_mark_paid($auth);
 
         return [
-            'edit'      => $canEdit && !in_array($status, ['approved', 'paid'], true),
+            'edit'      => $canEdit && vk_expense_editable($status), // Pending only, as on the web
             'review'    => $canReview && $status === 'pending',
             'approve'   => $canApprove && $status === 'reviewed',
             'mark_paid' => $canMarkPaid && $status === 'approved',
@@ -130,13 +196,7 @@ if (!function_exists('vk_api_expenses_load')) {
         if ($id <= 0) {
             vk_api_error(422, 'invalid_id', 'An expense id is required.');
         }
-        $st = $pdo->prepare(
-            "SELECT ge.*,
-                    TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name
-               FROM general_expenses ge
-               LEFT JOIN customers c ON c.customer_id = ge.member_id
-              WHERE ge.id = ?"
-        );
+        $st = $pdo->prepare('SELECT ' . vk_api_expenses_select() . ' ' . vk_api_expenses_from() . ' WHERE ge.id = ?');
         $st->execute([$id]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -181,18 +241,25 @@ if (!function_exists('vk_api_expenses_filters')) {
             $params[] = $raw;
         }
 
-        // 'general' = whole-org only, 'member' = charged to a member, else all.
+        // 'general' = whole-org only, 'member' = charged to one or more members, else all.
         $scope = trim((string) ($q['scope'] ?? ''));
         if ($scope === 'general') {
-            $where[] = "{$a}member_id IS NULL";
+            $where[] = "({$a}member_id IS NULL AND NOT EXISTS (SELECT 1 FROM general_expense_members gmg WHERE gmg.expense_id = {$a}id))";
         } elseif ($scope === 'member') {
-            $where[] = "{$a}member_id IS NOT NULL";
+            // One member's expense, or a Makato expense charged to many.
+            $where[] = "({$a}member_id IS NOT NULL OR EXISTS (SELECT 1 FROM general_expense_members gmx WHERE gmx.expense_id = {$a}id))";
         }
 
         $memberId = (int) ($q['member_id'] ?? 0);
         if ($memberId > 0) {
-            $where[]  = "{$a}member_id = ?";
-            $params[] = $memberId;
+            $where[]  = "({$a}member_id = ? OR EXISTS (SELECT 1 FROM general_expense_members gmm WHERE gmm.expense_id = {$a}id AND gmm.member_id = ?))";
+            array_push($params, $memberId, $memberId);
+        }
+
+        $categoryId = (int) ($q['category_id'] ?? 0);
+        if ($categoryId > 0) {
+            $where[]  = "({$a}category_id = ? OR {$a}subcategory_id = ?)";
+            array_push($params, $categoryId, $categoryId);
         }
 
         $search = trim((string) ($q['search'] ?? ''));

@@ -104,7 +104,7 @@ final class CondolencesApiTest extends TestCase
     public function testAMemberIsOfferedNoActions(): void
     {
         $a = vk_api_death_actions(self::auth(false), 'pending');
-        $this->assertSame(['review' => false, 'approve' => false], $a);
+        $this->assertSame(['edit' => false, 'review' => false, 'approve' => false], $a);
     }
 
     public function testLeadershipMayReviewAPendingCase(): void

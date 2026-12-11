@@ -34,7 +34,7 @@ $perPage = max(1, min(100, (int) ($_GET['per_page'] ?? 25)));
 [$where, $params] = vk_api_expenses_filters($_GET, 'ge');
 
 $whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
-$from = 'FROM general_expenses ge LEFT JOIN customers c ON c.customer_id = ge.member_id';
+$from = vk_api_expenses_from();
 
 $st = $pdo->prepare("SELECT COUNT(*) {$from} {$whereSql}");
 $st->execute($params);
@@ -47,7 +47,7 @@ $filteredSum = (float) $st->fetchColumn();
 $offset = ($page - 1) * $perPage;
 
 $st = $pdo->prepare("
-    SELECT ge.*, TRIM(CONCAT_WS(' ', c.first_name, c.middle_name, c.last_name)) AS member_name
+    SELECT " . vk_api_expenses_select() . "
       {$from}
       {$whereSql}
      ORDER BY ge.created_at DESC, ge.id DESC
