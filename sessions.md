@@ -4,6 +4,21 @@ This file tracks every development session, modification, and significant change
 
 ---
 
+## Session — 2026-12-22 — Public login and registration: fields read as text (Sentry)
+
+**Branch:** `fix/public-form-input-types`
+**Developer:** Claude Code / Jabir Mussa
+
+**Why:** Sentry (21 Dec): TypeErrors in `actions/process_registration.php` (validate_registration_input() got a null language) and in `actions/login.php` (trim()/password_verify() got a list). A bot posted fields as lists. The language bug was real for any post without `preferred_language`: the check passed as 'en' but returned the missing value (null).
+
+**What changed:**
+- `includes/request_input.php`: `vk_input_str()`, `vk_input_lang()` (en/sw, default sw), `vk_input_scalars()` (every field text, named fields lists of text).
+- `actions/process_registration.php`: `$_POST` read as text except the children's rows; both language reads use `vk_input_lang()`.
+- `actions/login.php`: username and password read as text.
+- Tests: `tests/Unit/RequestInputTest.php`. Driven locally: bot posts get the normal "please enter / fill in" answers; a real wrong password still gets "Incorrect password".
+
+---
+
 ## Session — 2026-12-12 — App API catch-up: features, expenses/Makato, batch approval, meetings, SMS
 
 **Branch:** `feat/app-api-catchup`
