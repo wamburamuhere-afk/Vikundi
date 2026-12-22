@@ -13,8 +13,11 @@ if (!isset($pdo)) {
 $response = ['success' => false, 'message' => ''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') { 
-    $login_input = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+    // As text: a bot posting username[]=x or password[]=x gets "please enter
+    // both…" below instead of a TypeError (Sentry, 2026-12-21).
+    require_once __DIR__ . '/../includes/request_input.php';
+    $login_input = trim(vk_input_str($_POST['username'] ?? null));
+    $password = vk_input_str($_POST['password'] ?? null);
     
     if (empty($login_input) || empty($password)) {
         $response['message'] = 'Please enter both your email/username and password.';
