@@ -13,12 +13,17 @@ if (!isset($pdo)) {
 require_once __DIR__ . '/../includes/registration_validator.php';
 require_once __DIR__ . '/../includes/csrf.php';
 require_once __DIR__ . '/../includes/member_identity.php'; // username + auto-email helpers
+require_once __DIR__ . '/../includes/request_input.php';   // fields as plain text (bots post lists)
 
 $response = ['success' => false, 'message' => ''];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // --- Security gate: message language, CSRF token, bot honeypot ---
-    $req_lang = in_array($_POST['preferred_language'] ?? 'en', ['en', 'sw'], true) ? $_POST['preferred_language'] : 'en';
+    // Every single-value field as text; only the children's rows are lists. A
+    // bot posting password[]=x then gets the normal "please fill in" answer
+    // instead of a crash (Sentry, 2026-12-21). Real forms only send text.
+    $_POST = vk_input_scalars($_POST, ['child_name', 'child_dob', 'child_age', 'child_gender']);
+    $req_lang = vk_input_lang($_POST['preferred_language'] ?? null);
 
     if (!csrf_verify($_POST['csrf_token'] ?? null)) {
         $response['message'] = ($req_lang === 'sw')
@@ -164,7 +169,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Defaults
     $user_role = 'Member';
     $status = 'pending';
-    $preferred_language = in_array($_POST['preferred_language'] ?? 'en', ['en', 'sw']) ? $_POST['preferred_language'] : 'en';
+    // Was: a missing field passed the check as 'en' but then returned the missing
+    // value itself (null), and validate_registration_input() threw a TypeError.
+    $preferred_language = vk_input_lang($_POST['preferred_language'] ?? null);
 
     // Username base: first initial + last name (made unique against the DB below).
     $base_username = vk_build_username($first_name, $last_name);
